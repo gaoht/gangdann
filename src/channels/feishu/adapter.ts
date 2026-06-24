@@ -5,6 +5,7 @@
  * adapter without touching channel logic.
  */
 export interface FeishuAdapter {
+
   /**
    * Start listening for Feishu events.
    *
@@ -30,4 +31,65 @@ export interface FeishuAdapter {
     text: string;
     replyToMessageId?: string;
   }): Promise<void>;
+}
+
+/**
+ * Structured representation of a Feishu document stored in the
+ * document store (cloud docs, wikis, etc.).
+ */
+export interface FeishuDocument {
+  /** Owning app id for credential-scoped isolation. */
+  appId: string;
+  /** Document or wiki node token (opaque identifier). */
+  token: string;
+  /** Human-readable title. */
+  title: string;
+  /** Markdown or text content of the document. */
+  content: string;
+}
+
+/**
+ * Lightweight search result returned by `FeishuDocumentPort.searchDocs`.
+ */
+export interface FeishuSearchResult {
+  title: string;
+  token: string;
+}
+
+/**
+ * FeishuDocumentPort abstracts document read and search operations
+ * against the Feishu/Lark document API.  The port enforces credential-
+ * scoped isolation: every method receives the app credentials of the
+ * calling agent, and the implementation MUST scope results to that app.
+ *
+ * Wiki node tokens are resolved to docx tokens internally by the port
+ * implementation — callers just pass a token and get content.
+ */
+export interface FeishuDocumentPort {
+  /**
+   * Search documents visible to the given app.
+   *
+   * @param credentials — appId + appSecret + botOpenId of the agent.
+   * @param query       — optional search filter (matched against title).
+   * @returns Array of matching documents with title and token.
+   */
+  searchDocs(
+    credentials: { appId: string; appSecret: string; botOpenId: string },
+    query?: string,
+  ): Promise<FeishuSearchResult[]>;
+
+  /**
+   * Read the content of a document identified by token.
+   *
+   * If the token refers to a wiki node, the implementation MUST
+   * resolve it to the underlying docx token and return the docx content.
+   *
+   * @param credentials — appId + appSecret of the agent.
+   * @param token       — document token or wiki node token.
+   * @returns The document's markdown/text content.
+   */
+  readContent(
+    credentials: { appId: string; appSecret: string },
+    token: string,
+  ): Promise<string>;
 }
