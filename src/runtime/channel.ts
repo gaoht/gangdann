@@ -1,4 +1,4 @@
-export type ChannelKind = "local_repl" | "feishu";
+export type ChannelKind = "local_repl" | "feishu_dm" | "feishu_group";
 
 export interface InboundEnvelope {
   agentId: string;

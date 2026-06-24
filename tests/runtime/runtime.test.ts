@@ -119,7 +119,7 @@ class FakeChannel implements ChannelPort {
 function makeEnvelope(overrides: Partial<InboundEnvelope> = {}): InboundEnvelope {
   return {
     agentId: 'agent-1',
-    channel: 'feishu',
+    channel: 'feishu_dm',
     externalSessionId: 'ext-session-1',
     externalMessageId: `msg-${randomUUID().slice(0, 8)}`,
     text: 'Hello',
@@ -218,7 +218,7 @@ describe('AgentRuntime', () => {
 
     // Resolve the session from DB
     const sessionRows = db.exec(
-      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu' AND external_id = 'ext-session-1'",
+      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu_dm' AND external_id = 'ext-session-1'",
     );
     const sessionId = sessionRows[0]?.values[0][0] as string;
 
@@ -244,7 +244,7 @@ describe('AgentRuntime', () => {
 
     // The session ID is needed to read the audit
     const sessionRows = db.exec(
-      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu' AND external_id = 'ext-session-1'",
+      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu_dm' AND external_id = 'ext-session-1'",
     );
     const sessionId = sessionRows[0]?.values[0][0] as string;
 
@@ -301,7 +301,7 @@ describe('AgentRuntime', () => {
 
     // Inbox should have the second message
     const sessionRows = db.exec(
-      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu' AND external_id = 'ext-session-1'",
+      "SELECT id FROM sessions WHERE agent_id = 'agent-1' AND channel = 'feishu_dm' AND external_id = 'ext-session-1'",
     );
     const sessionId = sessionRows[0]?.values[0][0] as string;
     const inbox = inboxes.get(sessionId);

@@ -87,7 +87,7 @@ describe('resolveSessionForInbound', () => {
     );
     const s2 = resolveSessionForInbound(
       db,
-      makeEnvelope({ channel: 'feishu' }),
+      makeEnvelope({ channel: 'feishu_dm' }),
     );
     expect(s2.id).not.toBe(s1.id);
   });
@@ -107,12 +107,12 @@ describe('resolveSessionForInbound', () => {
 
   it('idempotent: same (agentId, channel, externalSessionId) gives same session', () => {
     const db = setupDb();
-    const base = makeEnvelope({ channel: 'feishu', externalSessionId: 'chat-42' });
+    const base = makeEnvelope({ channel: 'feishu_dm', externalSessionId: 'chat-42' });
     const s1 = resolveSessionForInbound(db, base);
     const s2 = resolveSessionForInbound(db, base);
     const s3 = resolveSessionForInbound(
       db,
-      makeEnvelope({ channel: 'feishu', externalSessionId: 'chat-42' }),
+      makeEnvelope({ channel: 'feishu_dm', externalSessionId: 'chat-42' }),
     );
     expect(s2.id).toBe(s1.id);
     expect(s3.id).toBe(s1.id);
