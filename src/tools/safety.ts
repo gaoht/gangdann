@@ -1,0 +1,64 @@
+import type { ToolDefinition } from './tools.js';
+
+// ── SafetyDecision ──────────────────────────────────────────────
+
+export type SafetyDecision =
+  | { action: 'allow'; reason: string }
+  | { action: 'deny'; reason: string }
+  | { action: 'confirm'; reason: string; preview: string };
+
+// ── SafetyEvaluator ─────────────────────────────────────────────
+
+/**
+ * SafetyEvaluator is the single entry point for tool safety policy.
+ * Tools carry only resource-boundary protection in their executors;
+ * they do NOT decide who approves them or whether they are allowed.
+ *
+ * Rules (in evaluation order):
+ * 1. Tool not in the agent's allowlist → deny
+ * 2. Tool is readonly → allow
+ * 3. Tool is write or high_risk with approvers → confirm
+ * 4. Tool is write or high_risk without approvers → deny
+ */
+export class SafetyEvaluator {
+  constructor(
+    private readonly allowlist: string[],
+    private readonly approverUserIds: string[],
+  ) {}
+
+  evaluate(tool: ToolDefinition): SafetyDecision {
+    // Rule 1: Not in allowlist
+    if (!this.allowlist.includes(tool.name)) {
+      return {
+        action: 'deny',
+        reason: `Tool "${tool.name}" is not in the agent allowlist`,
+      };
+    }
+
+    // Rule 2: Readonly tools are always allowed
+    if (tool.category === 'readonly') {
+      return {
+        action: 'allow',
+        reason: `Readonly tool "${tool.name}" is safe to execute`,
+      };
+    }
+
+    // Rule 3: Write or high_risk with approvers → confirm
+    if (
+      (tool.category === 'write' || tool.category === 'high_risk') &&
+      this.approverUserIds.length > 0
+    ) {
+      return {
+        action: 'confirm',
+        reason: `Tool "${tool.name}" (${tool.category}) requires approval from: ${this.approverUserIds.join(', ')}`,
+        preview: `Executing ${tool.name} — ${tool.description}`,
+      };
+    }
+
+    // Rule 4: Write or high_risk without approvers → deny
+    return {
+      action: 'deny',
+      reason: `Tool "${tool.name}" (${tool.category}) has no approvers configured`,
+    };
+  }
+}
