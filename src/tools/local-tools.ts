@@ -284,7 +284,7 @@ export function createLocalWorkspaceTools(sandbox: WorkspaceSandbox): ToolDefini
   return [
     // ── file.read ──────────────────────────────────────────────
     {
-      name: 'file.read',
+      name: 'file_read',
       description: 'Read the contents of a file within the agent workspace',
       category: 'readonly',
       parameters: FILE_READ_PARAMS,
@@ -306,7 +306,7 @@ export function createLocalWorkspaceTools(sandbox: WorkspaceSandbox): ToolDefini
 
     // ── file.write ─────────────────────────────────────────────
     {
-      name: 'file.write',
+      name: 'file_write',
       description: 'Write content to a file within the agent workspace',
       category: 'write',
       parameters: FILE_WRITE_PARAMS,

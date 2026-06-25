@@ -275,25 +275,6 @@ describe('buildSystemPrompt', () => {
     }
   });
 
-  it('includes recent session messages as context', () => {
-    const db = freshDb();
-    seedAgent(db, 'a1');
-    const session = createOrGetSession(db, { agentId: 'a1', channel: 'feishu', externalId: 'chat-1' });
-
-    appendMessage(db, { agentId: 'a1', sessionId: session.id, role: 'user', content: 'What is the weather?' });
-    appendMessage(db, { agentId: 'a1', sessionId: session.id, role: 'assistant', content: 'It is sunny.' });
-
-    const ws = createTempWorkspace('a1');
-    writeAgentMd(ws, '# Agent a1\n');
-
-    try {
-      const prompt = buildSystemPrompt({ agentId: 'a1', workspaceRoot: ws, db, sessionId: session.id });
-      expect(prompt).toContain('What is the weather?');
-      expect(prompt).toContain('It is sunny.');
-    } finally {
-      rmSync(ws, { recursive: true, force: true });
-    }
-  });
 
   it('includes memory snippets', () => {
     const db = freshDb();
@@ -342,25 +323,4 @@ describe('buildSystemPrompt', () => {
     }
   });
 
-  it('does NOT include other agent messages', () => {
-    const db = freshDb();
-    seedAgent(db, 'a1');
-    seedAgent(db, 'a2');
-    const s1 = createOrGetSession(db, { agentId: 'a1', channel: 'feishu', externalId: 'chat-1' });
-    const s2 = createOrGetSession(db, { agentId: 'a2', channel: 'feishu', externalId: 'chat-1' });
-
-    appendMessage(db, { agentId: 'a1', sessionId: s1.id, role: 'user', content: 'a1 question' });
-    appendMessage(db, { agentId: 'a2', sessionId: s2.id, role: 'user', content: 'a2 secret question' });
-
-    const ws = createTempWorkspace('a1');
-    writeAgentMd(ws, '# Agent a1\n');
-
-    try {
-      const prompt = buildSystemPrompt({ agentId: 'a1', workspaceRoot: ws, db, sessionId: s1.id });
-      expect(prompt).toContain('a1 question');
-      expect(prompt).not.toContain('a2 secret question');
-    } finally {
-      rmSync(ws, { recursive: true, force: true });
-    }
-  });
 });

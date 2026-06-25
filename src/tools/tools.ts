@@ -22,6 +22,8 @@ export interface ToolDefinition {
 export interface ToolContext {
   agentId: string;
   workspaceRoot: string;
+  /** Agent-configured skill names, passed to prompt builder */
+  skills?: string[];
 }
 
 export interface ToolResult {

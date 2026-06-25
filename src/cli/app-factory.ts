@@ -19,11 +19,15 @@ import { openStateDatabase, upsertAgent } from '../common/database.js';
 import { SafetyEvaluator } from '../tools/safety.js';
 import type { ToolDefinition, ToolContext } from '../tools/tools.js';
 import { createLocalWorkspaceTools } from '../tools/local-tools.js';
+import { createFileEditTool } from '../tools/file-edit.js';
+import { createGlobTool } from '../tools/glob.js';
 import {
   createMemorySearchTool,
   createMemoryWriteTool,
   createMemoryReindexTool,
 } from '../tools/memory.js';
+import { createWebFetchTool, createWebSearchTool } from '../tools/web.js';
+import { createSkillTool } from '../tools/skill.js';
 import type { FeishuAdapter } from '../channels/feishu/adapter.js';
 import { createFeishuDocTools } from '../tools/feishu-docs.js';
 import { createAgentRunTool } from '../tools/subagents.js';
@@ -60,23 +64,30 @@ function createAgentTools(
   agent: ResolvedAgentConfig,
 ): ToolDefinition[] {
   const sandbox = new WorkspaceSandbox(agent.workspaceRoot);
-  const allTools: ToolDefinition[] = [
-    ...createLocalWorkspaceTools(sandbox),
+  const skillsDir = join(agent.workspaceRoot, 'skills');
+
+  // System tools: always registered, not affected by allowlist
+  const systemTools: ToolDefinition[] = [
     createMemorySearchTool(db),
     createMemoryWriteTool(db, agent.workspaceRoot),
     createMemoryReindexTool(db, agent.workspaceRoot),
+    createSkillTool(skillsDir),
   ];
 
-  // Feishu doc tools require feishuBot
-  if (agent.feishuBot) {
-    // We don't create FeishuDocTools in the chat runner by default
-    // (they need a real FeishuDocumentPort which is created with a real SDK adapter).
-    // In chat mode, if the agent has feishuBot config, these tools are skipped.
-  }
+  // User tools: filtered by agent.tools allowlist
+  const userTools: ToolDefinition[] = [
+    ...createLocalWorkspaceTools(sandbox),
+    createFileEditTool(sandbox),
+    createGlobTool(sandbox),
+    createWebFetchTool(),
+    createWebSearchTool(),
+  ];
 
-  // Filter to agent's tool allowlist
   const allowed = new Set(agent.tools);
-  return allTools.filter((t) => allowed.has(t.name));
+  return [
+    ...systemTools,
+    ...userTools.filter((t) => allowed.has(t.name)),
+  ];
 }
 
 // ── Runtime creation ───────────────────────────────────────────────────
@@ -174,6 +185,7 @@ export function createChatRunner(
   opts?: ChatRunnerOptions,
 ): (agentId: string) => Promise<void> {
   return async (agentId: string) => {
+    try {
     // 1. Load config
     const configPath =
       opts?.configPath ?? join(homedir(), '.gangdann', 'config.json');
@@ -207,8 +219,14 @@ export function createChatRunner(
       input: process.stdin,
       output: process.stdout,
     });
+    rl.setPrompt('> ');
 
-    console.log(`[gangdann] Chatting with agent "${agentId}". Type /exit to quit.`);
+    console.log(`[gangdann] Chatting with agent "${agentId}". Type /exit to quit.\n`);
+    rl.prompt();
+
+    let processing = false;
+    let lastSessionSuffix = Date.now().toString(36);
+    let sessionSeq = 0;
 
     rl.on('line', async (line: string) => {
       const trimmed = line.trim();
@@ -217,10 +235,57 @@ export function createChatRunner(
         await channel.stop();
         process.exit(0);
       }
-      if (trimmed) {
-        await channel.inject(trimmed, { agentId });
+      if (trimmed === '/new') {
+        sessionSeq++;
+        lastSessionSuffix = `${Date.now().toString(36)}-${sessionSeq}`;
+        console.log(`[gangdann] 新会话已创建 (#${sessionSeq}, suffix: ${lastSessionSuffix})\n`);
+        rl.prompt();
+        return;
       }
+      if (trimmed === '/usage') {
+        const usage = runtime.getLastSessionUsage();
+        const cachedStr = usage.cached ? `, 缓存 ${usage.cached}` : '';
+        console.log(`📊 Token 用量 — 总计 ${usage.total} (输入 ${usage.prompt}, 输出 ${usage.completion}${cachedStr})\n`);
+        rl.prompt();
+        return;
+      }
+      if (!trimmed || processing) {
+        if (!processing) rl.prompt();
+        return;
+      }
+
+      // 标记处理中，暂停输入
+      processing = true;
+      rl.pause();
+      console.log('⏳ 模型处理中...');
+
+      const beforeCount = channel.getSentTexts().length;
+      const injectOpts: any = { agentId, sessionSuffix: lastSessionSuffix };
+      await channel.inject(trimmed, injectOpts);
+
+      // 轮询等待 worker 回复（fire-and-forget 不可直接 await）
+      const startTime = Date.now();
+      const timeout = 120_000; // 2 分钟
+      while (Date.now() - startTime < timeout) {
+        await new Promise((r) => setTimeout(r, 200));
+        const texts = channel.getSentTexts();
+        if (texts.length > beforeCount) {
+          const newTexts = texts.slice(beforeCount);
+          for (const t of newTexts) {
+            console.log(`\n🤖 ${t.text}`);
+          }
+          break;
+        }
+      }
+
+      processing = false;
+      rl.resume();
+      rl.prompt();
     });
+    } catch (err: any) {
+      console.error(`[gangdann] 启动失败: ${err.message}`);
+      throw err;
+    }
   };
 }
 

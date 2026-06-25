@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from 'sql.js';
-import { loadMessages, loadMemorySnippets } from './context.js';
+import { loadMemorySnippets } from './context.js';
+import { discoverSkills, formatSkillListing } from './skills.js';
 
 // ── Constants ──────────────────────────────────────────────────
 
@@ -50,7 +51,15 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
     // agent.md not found — skip identity section
   }
 
-  // 3. Memory snippets
+  // 3. Skills listing (only names + descriptions, full content loaded by Skill tool)
+  const skillsDir = join(input.workspaceRoot, 'skills');
+  const skills = discoverSkills(skillsDir);
+  if (skills.length > 0) {
+    parts.push(formatSkillListing(skills));
+    parts.push('');
+  }
+
+  // 4. Memory snippets
   const memories = loadMemorySnippets(input.db, input.agentId, input.memoryLimit ?? 10);
   if (memories.length > 0) {
     parts.push('# Memory');
@@ -58,18 +67,6 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
     parts.push('Relevant long-term memory:');
     for (const m of memories) {
       parts.push(`- [${m.source}] ${m.content}`);
-    }
-    parts.push('');
-  }
-
-  // 4. Session context (recent messages)
-  const messages = loadMessages(input.db, input.agentId, input.sessionId, input.messageLimit ?? 20);
-  if (messages.length > 0) {
-    parts.push('# Session Context');
-    parts.push('');
-    for (const msg of messages) {
-      const label = msg.name ? `${msg.role} (${msg.name})` : msg.role;
-      parts.push(`${label}: ${msg.content}`);
     }
     parts.push('');
   }

@@ -106,7 +106,7 @@ describe('createAgentRunTool', () => {
       traceId: 'trace-1',
     });
 
-    expect(tool.name).toBe('agent.run');
+    expect(tool.name).toBe('agent_run');
     expect(tool.category).toBe('high_risk');
     expect(tool.description).toBeTruthy();
     expect(tool.parameters).toBeDefined();
@@ -149,7 +149,7 @@ describe('createAgentRunTool', () => {
     };
 
     const safety = new SafetyEvaluator(
-      ['fs.read', 'fs.write', 'deploy.app', 'agent.run'],
+      ['fs.read', 'fs.write', 'deploy.app', 'agent_run'],
       [],
     );
 
@@ -207,7 +207,7 @@ describe('createAgentRunTool', () => {
     };
 
     const safety = new SafetyEvaluator(
-      ['fs.read', 'fs.write', 'deploy.app', 'agent.run'],
+      ['fs.read', 'fs.write', 'deploy.app', 'agent_run'],
       [],
     );
 
@@ -258,7 +258,7 @@ describe('createAgentRunTool', () => {
       } as ModelTurnOutput),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
 
     const tool = createAgentRunTool({
       runAgentTurn,
@@ -314,7 +314,7 @@ describe('createAgentRunTool', () => {
       } as ModelTurnOutput),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
 
     const tool = createAgentRunTool({
       runAgentTurn,
@@ -375,7 +375,7 @@ describe('createAgentRunTool', () => {
       } as ModelTurnOutput),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
 
     // spy on the store to verify agent.run itself does NOT persist via store
     const appendSpy = vi.spyOn(store, 'appendMessage');
@@ -432,7 +432,7 @@ describe('createAgentRunTool', () => {
       }),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
 
     // We need the real runAgentTurn to write traces.
     // Import dynamically since it's ESM and already imported at top of file.
@@ -455,27 +455,26 @@ describe('createAgentRunTool', () => {
       { agentId: 'agent-tracer', workspaceRoot: '/workspace/trace' },
     );
 
-    // Read the JSONL trace file
-    const tracePath = join(auditDir, 'logs', 'session-session-trace-test.jsonl');
+    // Read the plain-text trace file
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
     expect(existsSync(tracePath)).toBe(true);
 
-    const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
+    const content = readFileSync(tracePath, 'utf-8');
 
-    // At least one line should contain parentTraceId
-    const events = lines.map((l) => JSON.parse(l));
+    // Should contain agent.run.start event with parent trace reference
+    expect(content).toContain('[agent.run.start]');
+    expect(content).toContain('parent=trace-pa'); // trace-parent-007 truncated to 8 chars
 
-    // Find the agent.run.start event - it should have parentTraceId set
-    const startEvents = events.filter((e) => e.eventType === 'agent.run.start');
-    expect(startEvents.length).toBeGreaterThanOrEqual(1);
-    expect(startEvents[0].parentTraceId).toBe('trace-parent-007');
-    expect(startEvents[0].traceId).toBeTypeOf('string');
-    // Child traceId should be different from parent traceId
-    expect(startEvents[0].traceId).not.toBe('trace-parent-007');
-
-    // The child turn events should also have the child's traceId
-    const childTraceId = startEvents[0].traceId;
-    const childEvents = events.filter((e) => e.traceId === childTraceId);
-    expect(childEvents.length).toBeGreaterThanOrEqual(1);
+    // The agent.run.start line should have its own trace= field as well
+    const lines = content.trim().split('\n');
+    const startLine = lines.find((l) => l.includes('[agent.run.start]'));
+    expect(startLine).toBeDefined();
+    // Verify trace= appears before parent= on the same line
+    const traceIdx = startLine!.indexOf('trace=');
+    const parentIdx = startLine!.indexOf('parent=');
+    expect(traceIdx).toBeGreaterThan(-1);
+    expect(parentIdx).toBeGreaterThan(-1);
+    expect(traceIdx).toBeLessThan(parentIdx); // child trace comes before parent in log format
   });
 
   // ── Test 8: sub-agent failure returns error text in tool result ──
@@ -500,7 +499,7 @@ describe('createAgentRunTool', () => {
       } as ModelTurnOutput),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
 
     const tool = createAgentRunTool({
       runAgentTurn,
@@ -547,7 +546,7 @@ describe('createAgentRunTool', () => {
       } as ModelTurnOutput),
     };
 
-    const safety = new SafetyEvaluator(['fs.read', 'fs.write', 'agent.run'], []);
+    const safety = new SafetyEvaluator(['fs.read', 'fs.write', 'agent_run'], []);
 
     const tool = createAgentRunTool({
       runAgentTurn,
@@ -601,7 +600,7 @@ describe('createAgentRunTool', () => {
     };
 
     // Parent safety: write tool has approver → confirm
-    const safety = new SafetyEvaluator(['fs.read', 'fs.write', 'agent.run'], ['approver-1']);
+    const safety = new SafetyEvaluator(['fs.read', 'fs.write', 'agent_run'], ['approver-1']);
 
     const tool = createAgentRunTool({
       runAgentTurn,

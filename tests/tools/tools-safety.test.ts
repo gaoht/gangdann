@@ -26,15 +26,15 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
 
 describe('SafetyEvaluator', () => {
   it('returns allow for a readonly tool in the allowlist', () => {
-    const evaluator = new SafetyEvaluator(['file.read'], []);
-    const tool = makeTool({ name: 'file.read', category: 'readonly' });
+    const evaluator = new SafetyEvaluator(['file_read'], []);
+    const tool = makeTool({ name: 'file_read', category: 'readonly' });
     const decision = evaluator.evaluate(tool);
     expect(decision.action).toBe('allow');
   });
 
   it('returns confirm for a write tool when approvers are configured', () => {
-    const evaluator = new SafetyEvaluator(['file.write'], ['ou_1']);
-    const tool = makeTool({ name: 'file.write', category: 'write' });
+    const evaluator = new SafetyEvaluator(['file_write'], ['ou_1']);
+    const tool = makeTool({ name: 'file_write', category: 'write' });
     const decision = evaluator.evaluate(tool);
     expect(decision.action).toBe('confirm');
     if (decision.action === 'confirm') {
@@ -44,8 +44,8 @@ describe('SafetyEvaluator', () => {
   });
 
   it('returns deny for a write tool when no approvers are configured', () => {
-    const evaluator = new SafetyEvaluator(['file.write'], []);
-    const tool = makeTool({ name: 'file.write', category: 'write' });
+    const evaluator = new SafetyEvaluator(['file_write'], []);
+    const tool = makeTool({ name: 'file_write', category: 'write' });
     const decision = evaluator.evaluate(tool);
     expect(decision.action).toBe('deny');
   });
@@ -65,7 +65,7 @@ describe('SafetyEvaluator', () => {
   });
 
   it('returns deny for a tool not in the allowlist', () => {
-    const evaluator = new SafetyEvaluator(['file.read'], ['ou_1']);
+    const evaluator = new SafetyEvaluator(['file_read'], ['ou_1']);
     const tool = makeTool({ name: 'search', category: 'readonly' });
     const decision = evaluator.evaluate(tool);
     expect(decision.action).toBe('deny');
@@ -76,41 +76,41 @@ describe('SafetyEvaluator', () => {
 
 describe('ToolRegistry', () => {
   it('only exposes allowlisted tools to the model', () => {
-    const evaluator = new SafetyEvaluator(['file.read', 'bash'], ['ou_1']);
+    const evaluator = new SafetyEvaluator(['file_read', 'bash'], ['ou_1']);
     const registry = new ToolRegistry(evaluator);
 
-    registry.register(makeTool({ name: 'file.read', category: 'readonly' }));
-    registry.register(makeTool({ name: 'file.write', category: 'write' }));
+    registry.register(makeTool({ name: 'file_read', category: 'readonly' }));
+    registry.register(makeTool({ name: 'file_write', category: 'write' }));
     registry.register(makeTool({ name: 'bash', category: 'high_risk' }));
     registry.register(makeTool({ name: 'search', category: 'readonly' }));
 
-    const agentTools = ['file.read', 'bash']; // allowlist
+    const agentTools = ['file_read', 'bash']; // allowlist
 
     const modelTools = registry.getModelTools(agentTools);
     const names = modelTools.map((t) => t.name);
-    expect(names).toEqual(['file.read', 'bash']);
+    expect(names).toEqual(['file_read', 'bash']);
 
     // search is registered but not in agent allowlist
     expect(names).not.toContain('search');
   });
 
   it('evaluates safety for a given tool name', () => {
-    const evaluator = new SafetyEvaluator(['file.read', 'file.write'], ['ou_1']);
+    const evaluator = new SafetyEvaluator(['file_read', 'file_write'], ['ou_1']);
     const registry = new ToolRegistry(evaluator);
-    registry.register(makeTool({ name: 'file.read', category: 'readonly' }));
-    registry.register(makeTool({ name: 'file.write', category: 'write' }));
+    registry.register(makeTool({ name: 'file_read', category: 'readonly' }));
+    registry.register(makeTool({ name: 'file_write', category: 'write' }));
 
-    const readDecision = registry.evaluateSafety('file.read', ['file.read', 'file.write']);
+    const readDecision = registry.evaluateSafety('file_read', ['file_read', 'file_write']);
     expect(readDecision.action).toBe('allow');
 
-    const writeDecision = registry.evaluateSafety('file.write', ['file.read', 'file.write']);
+    const writeDecision = registry.evaluateSafety('file_write', ['file_read', 'file_write']);
     expect(writeDecision.action).toBe('confirm');
   });
 
   it('throws when evaluating safety for an unregistered tool', () => {
-    const evaluator = new SafetyEvaluator(['file.read'], []);
+    const evaluator = new SafetyEvaluator(['file_read'], []);
     const registry = new ToolRegistry(evaluator);
-    expect(() => registry.evaluateSafety('nonexistent', ['file.read'])).toThrow();
+    expect(() => registry.evaluateSafety('nonexistent', ['file_read'])).toThrow();
   });
 });
 
@@ -119,7 +119,7 @@ describe('ToolRegistry', () => {
 describe('runToolWithSafety', () => {
   it('does not call executor when decision is deny', async () => {
     const executor = vi.fn().mockResolvedValue({ content: 'ok' });
-    const tool = makeTool({ name: 'file.write', category: 'write', executor });
+    const tool = makeTool({ name: 'file_write', category: 'write', executor });
     const ctx = makeContext();
     const decision: SafetyDecision = { action: 'deny', reason: 'No approvers configured' };
 
@@ -130,7 +130,7 @@ describe('runToolWithSafety', () => {
 
   it('does not call executor when decision is confirm', async () => {
     const executor = vi.fn().mockResolvedValue({ content: 'ok' });
-    const tool = makeTool({ name: 'file.write', category: 'write', executor });
+    const tool = makeTool({ name: 'file_write', category: 'write', executor });
     const ctx = makeContext();
     const decision: SafetyDecision = {
       action: 'confirm',
@@ -145,7 +145,7 @@ describe('runToolWithSafety', () => {
 
   it('calls executor when decision is allow', async () => {
     const executor = vi.fn().mockResolvedValue({ content: 'file contents read' });
-    const tool = makeTool({ name: 'file.read', category: 'readonly', executor });
+    const tool = makeTool({ name: 'file_read', category: 'readonly', executor });
     const ctx = makeContext();
     const decision: SafetyDecision = { action: 'allow', reason: 'Readonly tool is safe' };
 

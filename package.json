@@ -3,17 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "gangdann": "./dist/index.js" },
+  "bin": {
+    "gangdann": "./dist/index.js"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/postbuild.mjs",
     "test": "vitest run",
     "dev": "tsx src/index.ts"
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.49.0",
-    "sql.js": "^1.12.0",
     "commander": "^12.1.0",
+    "fts5sqljs": "^1.12.6",
     "openai": "^4.104.0",
+    "sql.js": "^1.12.0",
     "zod": "^3.25.0"
   },
   "devDependencies": {

@@ -70,7 +70,7 @@ export function createFeishuDocTools(
 
   // ── feishu.doc.search ────────────────────────────────────────
   const docSearch: ToolDefinition = {
-    name: 'feishu.doc.search',
+    name: 'feishu_doc_search',
     description:
       'Search Feishu documents visible to this agent. Returns matching documents with their title and token.',
     category: 'readonly',
@@ -92,7 +92,7 @@ export function createFeishuDocTools(
 
   // ── feishu.doc.read ──────────────────────────────────────────
   const docRead: ToolDefinition = {
-    name: 'feishu.doc.read',
+    name: 'feishu_doc_read',
     description:
       'Read the content of a Feishu document by token (docx token or wiki node token). Content is truncated at 30000 characters.',
     category: 'readonly',

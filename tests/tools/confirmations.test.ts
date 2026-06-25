@@ -74,7 +74,7 @@ describe('confirmations (tool confirmation flow)', () => {
         agentId,
         sessionId,
         toolCallId: 'tc_002',
-        toolName: 'file.read',
+        toolName: 'file_read',
         args: {},
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
       });
@@ -194,18 +194,14 @@ describe('confirmations (tool confirmation flow)', () => {
         workspaceRoot: traceDir,
       });
 
-      // Should have written a JSONL trace file
-      const tracePath = join(traceDir, 'logs', `session-${sessionId}.jsonl`);
+      // Should have written a plain-text trace event
+      const tracePath = join(traceDir, 'logs', 'daemon.log');
       expect(existsSync(tracePath)).toBe(true);
 
-      const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
-      expect(lines.length).toBeGreaterThanOrEqual(1);
-
-      const event = JSON.parse(lines[lines.length - 1]);
-      expect(event.category).toBe('trace');
-      expect(event.eventType).toBe('confirmation_resolved');
-      expect(event.data.decision).toBe('approved');
-      expect(event.data.confirmationId).toBe(conf.id);
+      const content = readFileSync(tracePath, 'utf-8');
+      expect(content).toContain('[confirmation_resolved]');
+      expect(content).toContain('"decision":"approved"');
+      expect(content).toContain(conf.id);
     });
 
     it('writes JSONL trace event on reject', () => {
@@ -217,7 +213,7 @@ describe('confirmations (tool confirmation flow)', () => {
         agentId,
         sessionId,
         toolCallId: 'tc_007',
-        toolName: 'file.write',
+        toolName: 'file_write',
         args: { path: '/etc/hosts' },
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
       });
@@ -231,15 +227,12 @@ describe('confirmations (tool confirmation flow)', () => {
         workspaceRoot: traceDir,
       });
 
-      const tracePath = join(traceDir, 'logs', `session-${sessionId}.jsonl`);
+      const tracePath = join(traceDir, 'logs', 'daemon.log');
       expect(existsSync(tracePath)).toBe(true);
 
-      const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
-
-      const event = JSON.parse(lines[lines.length - 1]);
-      expect(event.category).toBe('trace');
-      expect(event.eventType).toBe('confirmation_resolved');
-      expect(event.data.decision).toBe('rejected');
+      const content = readFileSync(tracePath, 'utf-8');
+      expect(content).toContain('[confirmation_resolved]');
+      expect(content).toContain('"decision":"rejected"');
     });
 
     it('writes JSONL trace when non-approver attempts to resolve (auto-rejected)', () => {
@@ -265,14 +258,13 @@ describe('confirmations (tool confirmation flow)', () => {
         workspaceRoot: traceDir,
       });
 
-      const tracePath = join(traceDir, 'logs', `session-${sessionId}.jsonl`);
+      const tracePath = join(traceDir, 'logs', 'daemon.log');
       expect(existsSync(tracePath)).toBe(true);
 
-      const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
-      const event = JSON.parse(lines[lines.length - 1]);
-      expect(event.eventType).toBe('confirmation_resolved');
-      expect(event.data.decision).toBe('rejected');
-      expect(event.data.reason).toContain('not an approver');
+      const content = readFileSync(tracePath, 'utf-8');
+      expect(content).toContain('[confirmation_resolved]');
+      expect(content).toContain('"decision":"rejected"');
+      expect(content).toContain('not an approver');
     });
 
     it('writes JSONL trace when resolving an expired confirmation', () => {
@@ -298,13 +290,12 @@ describe('confirmations (tool confirmation flow)', () => {
         workspaceRoot: traceDir,
       });
 
-      const tracePath = join(traceDir, 'logs', `session-${sessionId}.jsonl`);
+      const tracePath = join(traceDir, 'logs', 'daemon.log');
       expect(existsSync(tracePath)).toBe(true);
 
-      const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
-      const event = JSON.parse(lines[lines.length - 1]);
-      expect(event.eventType).toBe('confirmation_resolved');
-      expect(event.data.decision).toBe('expired');
+      const content = readFileSync(tracePath, 'utf-8');
+      expect(content).toContain('[confirmation_resolved]');
+      expect(content).toContain('"decision":"expired"');
     });
   });
 });

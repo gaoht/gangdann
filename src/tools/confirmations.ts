@@ -95,12 +95,12 @@ export function resolveToolConfirmation(input: {
     approverUserId: input.resolverUserId,
   });
 
-  // Write JSONL trace event
+  // Write plain-text trace event
   if (input.workspaceRoot) {
-    writeTraceEvent(input.workspaceRoot, sessionId, {
+    writeTraceEvent(input.workspaceRoot, {
       ts: new Date().toISOString(),
-      category: 'trace',
       eventType: 'confirmation_resolved',
+      level: status === 'approved' ? 'info' : 'warn',
       agentId,
       sessionId,
       data: {
@@ -117,15 +117,24 @@ export function resolveToolConfirmation(input: {
   return resolved;
 }
 
+function localTs(): string {
+  const d = new Date();
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 function writeTraceEvent(
   workspaceRoot: string,
-  sessionId: string,
-  event: Record<string, unknown>,
+  event: { ts: string; eventType: string; level?: string; agentId: string; sessionId?: string; data?: Record<string, unknown> },
 ): void {
   const logDir = join(workspaceRoot, 'logs');
   if (!existsSync(logDir)) {
     mkdirSync(logDir, { recursive: true });
   }
-  const filePath = join(logDir, `session-${sessionId}.jsonl`);
-  appendFileSync(filePath, JSON.stringify(event) + '\n', 'utf-8');
+  const ts = localTs();
+  const level = (event.level ?? 'debug').toUpperCase();
+  const parts = [`[${ts}]`, `[${level}]`, `[${event.eventType}]`, `agent=${event.agentId}`];
+  if (event.sessionId) parts.push(`session=${event.sessionId}`);
+  if (event.data) parts.push(JSON.stringify(event.data));
+  appendFileSync(join(logDir, 'daemon.log'), parts.join(' ') + '\n', 'utf-8');
 }

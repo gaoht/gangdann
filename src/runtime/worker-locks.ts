@@ -36,7 +36,7 @@ export class WorkerLocks {
       return null;
     }
     this.held.add(k);
-    return { agentId, sessionId };
+    return { agentId, sessionId };2
   }
 
   /**

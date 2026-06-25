@@ -226,7 +226,7 @@ describe('memory tools', () => {
     it('createMemorySearchTool returns a named tool with readonly category', () => {
       const db = freshDb();
       const tool = createMemorySearchTool(db);
-      expect(tool.name).toBe('memory.search');
+      expect(tool.name).toBe('memory_search');
       expect(tool.category).toBe('readonly');
       expect(tool.description).toBeTruthy();
       expect(tool.parameters).toBeDefined();
@@ -237,7 +237,7 @@ describe('memory tools', () => {
       const db = freshDb();
       const root = '/tmp/ws';
       const tool = createMemoryWriteTool(db, root);
-      expect(tool.name).toBe('memory.write');
+      expect(tool.name).toBe('memory_write');
       expect(tool.category).toBe('write');
       expect(tool.description).toBeTruthy();
       expect(tool.parameters).toBeDefined();
@@ -248,7 +248,7 @@ describe('memory tools', () => {
       const db = freshDb();
       const root = '/tmp/ws';
       const tool = createMemoryReindexTool(db, root);
-      expect(tool.name).toBe('memory.reindex');
+      expect(tool.name).toBe('memory_reindex');
       expect(tool.category).toBe('readonly');
       expect(tool.description).toBeTruthy();
       expect(tool.parameters).toBeDefined();
@@ -280,7 +280,7 @@ describe('memory tools', () => {
       rmSync(workspaceRoot, { recursive: true, force: true });
     });
 
-    describe('memory.search', () => {
+    describe('memory_search', () => {
       it('finds indexed chunks', async () => {
         const tool = createMemorySearchTool(db);
         const result = await tool.executor(
@@ -352,7 +352,7 @@ describe('memory tools', () => {
       });
     });
 
-    describe('memory.write', () => {
+    describe('memory_write', () => {
       it('appends content to memory.md', async () => {
         const memoryPath = join(workspaceRoot, 'memory.md');
         const before = readFileSync(memoryPath, 'utf-8');
@@ -422,7 +422,7 @@ describe('memory tools', () => {
       });
     });
 
-    describe('memory.reindex', () => {
+    describe('memory_reindex', () => {
       it('rebuilds index from memory.md without modifying the source file', async () => {
         const memoryPath = join(workspaceRoot, 'memory.md');
         const beforeContent = readFileSync(memoryPath, 'utf-8');

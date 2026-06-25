@@ -33,6 +33,9 @@ export class FeishuChannel implements ChannelPort {
   private seenMessageIds = new Set<string>();
   private started = false;
 
+  /** Maps Feishu message_id to chat_id for outbound routing. */
+  private chatByMessageId = new Map<string, string>();
+
   private readonly agentId: string;
   private readonly appId: string;
   private readonly botOpenId: string;
@@ -62,6 +65,7 @@ export class FeishuChannel implements ChannelPort {
   async stop(): Promise<void> {
     this.started = false;
     this.seenMessageIds.clear();
+    this.chatByMessageId.clear();
     await this.adapter.stop();
   }
 
@@ -82,6 +86,9 @@ export class FeishuChannel implements ChannelPort {
     // Deduplicate by message_id
     if (this.seenMessageIds.has(parsed.messageId)) return;
     this.seenMessageIds.add(parsed.messageId);
+
+    // Store chat_id → message_id mapping for outbound routing
+    this.chatByMessageId.set(parsed.messageId, parsed.chatId);
 
     const envelope: InboundEnvelope = {
       agentId: this.agentId,
@@ -106,10 +113,26 @@ export class FeishuChannel implements ChannelPort {
     text: string;
     replyToExternalMessageId?: string;
   }): Promise<void> {
+    const chatId =
+      (input.replyToExternalMessageId
+        ? this.chatByMessageId.get(input.replyToExternalMessageId)
+        : undefined) ?? input.sessionId;
+    await this.adapter.sendText({
+      chatId,
+      text: formatFeishuText(input.text),
+      replyToMessageId: input.replyToExternalMessageId,
+    });
+  }
+
+  async sendProgress(input: {
+    agentId: string;
+    sessionId: string;
+    text: string;
+  }): Promise<void> {
+    // Tool progress — send as a compact text message
     await this.adapter.sendText({
       chatId: input.sessionId,
       text: formatFeishuText(input.text),
-      replyToMessageId: input.replyToExternalMessageId,
     });
   }
 
@@ -119,8 +142,12 @@ export class FeishuChannel implements ChannelPort {
     text: string;
     replyToExternalMessageId?: string;
   }): Promise<void> {
+    const chatId =
+      (input.replyToExternalMessageId
+        ? this.chatByMessageId.get(input.replyToExternalMessageId)
+        : undefined) ?? input.sessionId;
     await this.adapter.sendText({
-      chatId: input.sessionId,
+      chatId,
       text: formatFeishuText(input.text),
       replyToMessageId: input.replyToExternalMessageId,
     });

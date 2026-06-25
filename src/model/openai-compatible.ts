@@ -69,6 +69,10 @@ export class OpenAICompatibleModel implements ChatModel {
             content: m.content,
             ...(m.name ? { name: m.name } : {}),
             ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
+            ...(m.tool_calls ? { tool_calls: m.tool_calls.map((tc) => ({
+              id: tc.id, type: 'function' as const,
+              function: { name: tc.name, arguments: typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify(tc.arguments) },
+            })) } : {}),
           })) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
           ...(input.tools.length > 0 ? { tools: input.tools as OpenAI.Chat.Completions.ChatCompletionTool[] } : {}),
         },
@@ -89,17 +93,21 @@ export class OpenAICompatibleModel implements ChatModel {
           name: tc.function.name,
           arguments: JSON.parse(tc.function.arguments) as Record<string, unknown>,
         }));
+        const cachedTokens = (response.usage?.prompt_tokens_details as any)?.cached_tokens ?? 0;
         return {
           kind: 'tool_calls',
           content: message.content ?? undefined,
           calls,
+          usage: response.usage ? { prompt: response.usage.prompt_tokens, completion: response.usage.completion_tokens, total: response.usage.total_tokens, cached: cachedTokens } : undefined,
         };
       }
 
       // Plain text
+      const cachedTokens = (response.usage?.prompt_tokens_details as any)?.cached_tokens ?? 0;
       return {
         kind: 'message',
         content: message.content ?? '',
+        usage: response.usage ? { prompt: response.usage.prompt_tokens, completion: response.usage.completion_tokens, total: response.usage.total_tokens, cached: cachedTokens } : undefined,
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);

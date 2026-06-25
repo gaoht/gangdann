@@ -12,11 +12,11 @@ function configFile(data: unknown): string {
 
 describe('config loader', () => {
   it('resolves model, limits, tools, approvers, and workspace by agent id', () => {
-    const file = configFile({ models: { fast: { provider: 'openai-compatible', baseUrl: 'https://api.example.test/v1', apiKey: 'sk-test', model: 'gpt-test' } }, defaultModel: 'fast', agents: [{ id: 'main', tools: ['file.read'], skills: ['daily-assistant'], approverUserIds: ['ou_1'] }] });
+    const file = configFile({ models: { fast: { provider: 'openai-compatible', baseUrl: 'https://api.example.test/v1', apiKey: 'sk-test', model: 'gpt-test' } }, defaultModel: 'fast', agents: [{ id: 'main', tools: ['file_read'], skills: ['daily-assistant'], approverUserIds: ['ou_1'] }] });
     const resolved = resolveAgent(loadConfig(file), 'main');
     expect(resolved.modelRef).toBe('fast');
     expect(resolved.model.model).toBe('gpt-test');
-    expect(resolved.tools).toEqual(['file.read']);
+    expect(resolved.tools).toEqual(['file_read']);
     expect(resolved.skills).toEqual(['daily-assistant']);
     expect(resolved.approverUserIds).toEqual(['ou_1']);
     expect(resolved.turnTimeoutSeconds).toBe(180);

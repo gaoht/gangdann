@@ -14,7 +14,12 @@ interface SentConfirmation {
   replyToExternalMessageId?: string;
 }
 
+const activeSessions = new Map<string, string>(); // externalSessionId -> agentId
 let nextMessageSeq = 1;
+
+function shorten(text: string, max = 120): string {
+  return text.length <= max ? text : text.slice(0, max - 1) + '…';
+}
 
 function nextMessageId(prefix: string): string {
   const seq = nextMessageSeq++;
@@ -26,6 +31,8 @@ export interface InjectOptions {
   agentId?: string;
   senderUserId?: string;
   raw?: unknown;
+  /** 覆盖默认 session，传空字符串也视为新 session。不传则复用上一次的 session */
+  sessionSuffix?: string;
 }
 
 export class LocalReplChannel implements ChannelPort {
@@ -51,6 +58,8 @@ export class LocalReplChannel implements ChannelPort {
     this.inboundHandler = handler;
   }
 
+  private currentSessionSuffix = '0';
+
   async inject(
     text: string,
     opts: InjectOptions = {},
@@ -59,12 +68,18 @@ export class LocalReplChannel implements ChannelPort {
       throw new Error("Channel not started. Call start() before inject().");
     }
     const agentId = opts.agentId ?? "default";
-    const externalSessionId = `local:${agentId}`;
+
+    // sessionSuffix 控制创建新 session。不传则复用上一次的。传了则使用新的。
+    if (opts.sessionSuffix !== undefined) {
+      this.currentSessionSuffix = opts.sessionSuffix;
+    }
+
+    const externalSessionId = `local:${agentId}:${this.currentSessionSuffix}`;
     const externalMessageId = nextMessageId(`local:${agentId}`);
 
     // Track session
-    if (!this.sessions.has(externalSessionId)) {
-      this.sessions.set(externalSessionId, agentId);
+    if (!activeSessions.has(externalSessionId)) {
+      activeSessions.set(externalSessionId, agentId);
     }
 
     const envelope: InboundEnvelope = {
@@ -81,7 +96,6 @@ export class LocalReplChannel implements ChannelPort {
     if (opts.raw !== undefined) {
       envelope.raw = opts.raw;
     }
-
     if (this.inboundHandler) {
       await this.inboundHandler(envelope);
     }
@@ -121,6 +135,16 @@ export class LocalReplChannel implements ChannelPort {
       text: input.text,
       replyToExternalMessageId: input.replyToExternalMessageId,
     });
+  }
+
+  async sendProgress(input: {
+    agentId: string;
+    sessionId: string;
+    text: string;
+  }): Promise<void> {
+    // Write directly to console — do NOT add to sentTexts (which would
+    // fool the CLI polling loop into thinking the turn is complete).
+    process.stdout.write(`\r\x1b[K${shorten(input.text)}\n`);
   }
 
   getSentTexts(): ReadonlyArray<SentText> {

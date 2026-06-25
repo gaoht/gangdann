@@ -1,5 +1,35 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
+
+# Data / state (local only)
 data/
 *.db
 *.db-journal
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# SDK working files
+.superpowers/
+.claude/
+
+# Environment & secrets
+.env
+.env.*
+*.log
+
+# Coverage
+coverage/
+.nyc_output/

@@ -8,6 +8,7 @@ import { WorkerLocks, type WorkerHandle } from './worker-locks.js';
 import { runAgentTurn, type StateStore } from '../agent/loop.js';
 import { appendMessage, listMessages, createConfirmation } from '../common/database.js';
 import type { AuditLog } from '../common/audit.js';
+import { buildSystemPrompt } from '../agent/prompt.js';
 import type { AgentMessage } from '../agent/protocol.js';
 import type { ChatModel } from '../model/provider.js';
 import type { ToolDefinition, ToolContext } from '../tools/tools.js';
@@ -43,9 +44,13 @@ export interface RuntimeLimits {
  * Lock is released in a `finally` block — on complete, fail, or
  * confirmation the slot is freed for the next inbound message.
  */
+import type { TokenUsage } from '../agent/protocol.js';
+
 export class AgentRuntime {
   private channel: ChannelPort | null = null;
   private readonly inboxes: Map<string, SessionInbox>;
+  private readonly sessionUsage = new Map<string, TokenUsage>();
+  private lastResolvedSessionId: string | null = null;
 
   constructor(
     private readonly db: Database,
@@ -73,6 +78,27 @@ export class AgentRuntime {
     channel.onInbound((envelope) => this.handleInbound(envelope));
   }
 
+  /** Returns cumulative token usage for the last handled session. */
+  /** Returns cumulative token usage for the last handled session. */
+  getLastSessionUsage(): TokenUsage {
+    if (!this.lastResolvedSessionId) return { prompt: 0, completion: 0, total: 0, cached: 0 };
+    return this.getSessionUsageById(this.lastResolvedSessionId);
+  }
+
+  private getSessionUsageById(id: string): TokenUsage {
+    return this.sessionUsage.get(id) ?? { prompt: 0, completion: 0, total: 0, cached: 0 };
+  }
+
+  /** Accumulates token usage for a session across turns. */
+  private addSessionUsage(sessionId: string, usage: TokenUsage): void {
+    const acc = this.getSessionUsageById(sessionId);
+    acc.prompt += usage.prompt;
+    acc.completion += usage.completion;
+    acc.total += usage.total;
+    acc.cached = (acc.cached ?? 0) + (usage.cached ?? 0);
+    this.sessionUsage.set(sessionId, acc);
+  }
+
   // ── Inbound handling ─────────────────────────────────────────
 
   /**
@@ -88,6 +114,19 @@ export class AgentRuntime {
   async handleInbound(envelope: InboundEnvelope): Promise<void> {
     // 1. Resolve session
     const session = resolveSessionForInbound(this.db, envelope);
+
+    // Log session creation when it switches
+    if (session.id !== this.lastResolvedSessionId) {
+      this.audit.append({
+        ts: new Date().toISOString(),
+        category: 'conversation',
+        eventType: 'session.created',
+        agentId: envelope.agentId,
+        sessionId: session.id,
+        summary: `Session started (external: ${envelope.externalSessionId})`,
+      });
+    }
+    this.lastResolvedSessionId = session.id;
 
     // 2. Persist message
     appendMessage(this.db, {
@@ -105,18 +144,33 @@ export class AgentRuntime {
       eventType: 'message.received',
       agentId: envelope.agentId,
       sessionId: session.id,
-      summary: `Received: ${envelope.text.slice(0, 100)}`,
+      summary: `Received: ${envelope.text}`,
     });
 
     // 4. Acquire or enqueue
     const handle = this.locks.acquire(envelope.agentId, session.id);
 
     if (handle) {
+      this.audit.append({
+        ts: new Date().toISOString(), category: 'trace', level: 'info',
+        eventType: 'worker_acquired', agentId: envelope.agentId, sessionId: session.id,
+        summary: `Worker acquired, starting turn`,
+      });
       // No active worker for this session — start one (fire-and-forget)
       this.runWorker(handle, session.id, envelope).catch((err) => {
+        this.audit.append({
+          ts: new Date().toISOString(), category: 'trace', level: 'error',
+          eventType: 'worker_crashed', agentId: envelope.agentId, sessionId: session.id,
+          summary: `Worker crashed: ${err instanceof Error ? err.message : String(err)}`,
+        });
         console.error('Worker failed:', err);
       });
     } else {
+      this.audit.append({
+        ts: new Date().toISOString(), category: 'trace', level: 'debug',
+        eventType: 'message_queued', agentId: envelope.agentId, sessionId: session.id,
+        summary: `Worker busy, message queued`,
+      });
       // Active worker exists — enqueue to inbox
       let inbox = this.inboxes.get(session.id);
       if (!inbox) {
@@ -141,14 +195,32 @@ export class AgentRuntime {
         inbox.drain();
       }
 
-      // 2. Build message context from the DB
+      // 2. Build message context
+      // 2a. System prompt (built-in rules + agent.md + skills listing + memory)
+      const systemPrompt = buildSystemPrompt({
+        agentId: envelope.agentId,
+        workspaceRoot: this.toolContext.workspaceRoot,
+        db: this.db,
+        sessionId,
+      });
+
+      this.audit.append({
+        ts: new Date().toISOString(), category: 'trace', level: 'debug',
+        eventType: 'system_prompt', agentId: envelope.agentId, sessionId,
+        summary: systemPrompt.slice(0, 500),
+      });
+
+      // 2b. Recent messages from the DB
       const messageRecords = listMessages(this.db, envelope.agentId, sessionId, 100);
-      const messages: AgentMessage[] = messageRecords.map((r) => ({
-        role: r.role as AgentMessage['role'],
-        content: r.content,
-        toolCallId: r.toolCallId ?? undefined,
-        name: r.toolName ?? undefined,
-      }));
+      const messages: AgentMessage[] = [
+        { role: 'system', content: systemPrompt },
+        ...messageRecords.map((r) => ({
+          role: r.role as AgentMessage['role'],
+          content: r.content,
+          toolCallId: r.toolCallId ?? undefined,
+          name: r.toolName ?? undefined,
+        })),
+      ];
 
       // 3. Create StateStore adapter backed by the database
       const store: StateStore = {
@@ -172,12 +244,36 @@ export class AgentRuntime {
         audit: this.audit,
         limits: this.limits,
         toolContext: this.toolContext,
+        sendProgress: (text) => {
+          this.channel?.sendProgress?.({
+            agentId: envelope.agentId,
+            sessionId,
+            text,
+          });
+        },
       });
 
       // 6. Dispatch result to channel
       if (!this.channel) return;
 
       if (result.status === 'completed') {
+        this.audit.append({
+          ts: new Date().toISOString(),
+          category: 'conversation',
+          eventType: 'message.sent',
+          agentId: envelope.agentId,
+          sessionId,
+          summary: `Assistant: ${result.text}`,
+        });
+        if (result.usage) {
+          this.audit.append({
+            ts: new Date().toISOString(), category: 'trace', level: 'info',
+            eventType: 'token_usage', agentId: envelope.agentId, sessionId,
+            summary: `${result.usage.total} tokens (prompt=${result.usage.prompt}, completion=${result.usage.completion}${result.usage.cached ? `, cached=${result.usage.cached}` : ''})`,
+          });
+          // Accumulate per-session usage
+          this.addSessionUsage(sessionId, result.usage);
+        }
         await this.channel.sendText({
           agentId: envelope.agentId,
           sessionId,
@@ -185,6 +281,14 @@ export class AgentRuntime {
           replyToExternalMessageId: envelope.externalMessageId,
         });
       } else if (result.status === 'waiting_confirmation') {
+        this.audit.append({
+          ts: new Date().toISOString(),
+          category: 'conversation',
+          eventType: 'confirmation.prompt',
+          agentId: envelope.agentId,
+          sessionId,
+          summary: `Confirmation: ${result.prompt}`,
+        });
         await this.channel.sendConfirmation({
           agentId: envelope.agentId,
           sessionId,
@@ -193,6 +297,14 @@ export class AgentRuntime {
         });
       } else {
         // failed
+        this.audit.append({
+          ts: new Date().toISOString(),
+          category: 'conversation',
+          eventType: 'message.error',
+          agentId: envelope.agentId,
+          sessionId,
+          summary: `Error: ${result.reason}`,
+        });
         await this.channel.sendText({
           agentId: envelope.agentId,
           sessionId,
@@ -203,6 +315,11 @@ export class AgentRuntime {
     } finally {
       // 7. Release the worker lock — always, regardless of outcome
       this.locks.release(handle);
+      this.audit.append({
+        ts: new Date().toISOString(), category: 'trace', level: 'debug',
+        eventType: 'worker_released', agentId: envelope.agentId, sessionId,
+        summary: 'Worker lock released',
+      });
     }
   }
 }

@@ -7,15 +7,20 @@ import { z } from 'zod';
 
 export const KNOWN_TOOLS = [
   'bash',
-  'file.read',
-  'file.write',
+  'file_read',
+  'file_write',
+  'file_edit',
   'search',
-  'feishu.doc.search',
-  'feishu.doc.read',
-  'memory.search',
-  'memory.write',
-  'memory.reindex',
-  'agent.run',
+  'glob',
+  'feishu_doc_search',
+  'feishu_doc_read',
+  'memory_search',
+  'memory_write',
+  'memory_reindex',
+  'agent_run',
+  'web_fetch',
+  'web_search',
+  'Skill',
 ] as const;
 
 // --- Zod schemas ---

@@ -402,7 +402,8 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
     }
 
     // Trace file should contain model.timeout event
-    const tracePath = join(auditDir, 'logs', 'session-session-1.jsonl');
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
+    const content = readFileSync(tracePath, 'utf-8');
     expect(existsSync(tracePath)).toBe(true);
     const traceContent = readFileSync(tracePath, 'utf-8');
     expect(traceContent).toContain('model.timeout');
@@ -440,7 +441,8 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
     }
 
     // Trace file should contain model.error event
-    const tracePath = join(auditDir, 'logs', 'session-session-1.jsonl');
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
+    const content = readFileSync(tracePath, 'utf-8');
     expect(existsSync(tracePath)).toBe(true);
     const traceContent = readFileSync(tracePath, 'utf-8');
     expect(traceContent).toContain('model.error');
@@ -506,7 +508,8 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
     expect(toolMessages[0].content).toContain('timed out');
 
     // Trace should contain tool.timeout
-    const tracePath = join(auditDir, 'logs', 'session-session-1.jsonl');
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
+    const content = readFileSync(tracePath, 'utf-8');
     const traceContent = readFileSync(tracePath, 'utf-8');
     expect(traceContent).toContain('tool.timeout');
   });
@@ -563,7 +566,8 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
     expect(toolMessages[0].content).toContain('error');
 
     // Trace should contain tool.error
-    const tracePath = join(auditDir, 'logs', 'session-session-1.jsonl');
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
+    const content = readFileSync(tracePath, 'utf-8');
     const traceContent = readFileSync(tracePath, 'utf-8');
     expect(traceContent).toContain('tool.error');
   });
@@ -604,28 +608,99 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
     );
 
     // Check trace file
-    const tracePath = join(auditDir, 'logs', 'session-session-1.jsonl');
+    const tracePath = join(auditDir, 'logs', 'daemon.log');
     expect(existsSync(tracePath)).toBe(true);
 
-    const lines = readFileSync(tracePath, 'utf-8').trim().split('\n');
+    const content = readFileSync(tracePath, 'utf-8');
+
     // At minimum: iteration 1, tool.executed, iteration 2, turn_complete
+    const lines = content.trim().split('\n');
     expect(lines.length).toBeGreaterThanOrEqual(3);
 
-    // Each line should be valid JSON with required fields
+    // Each line should be valid plain-text trace with required fields
     for (const line of lines) {
-      const event = JSON.parse(line);
-      expect(event.ts).toBeTypeOf('string');
-      expect(event.category).toBe('trace');
-      expect(event.eventType).toBeTypeOf('string');
-      expect(event.agentId).toBe('test-agent');
-      expect(event.sessionId).toBe('session-1');
-      expect(event.traceId).toBe('trace-1');
+      expect(line).toMatch(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]/); // timestamp
+      expect(line).toMatch(/\[[\w.]+]/); // eventType in brackets
+      expect(line).toContain('agent=test-agent');
+      expect(line).toContain('session=session-1');
+      expect(line).toContain('trace=trace-1');
     }
 
     // Should contain turn_summary events (one per iteration)
-    const events = lines.map((l) => JSON.parse(l));
-    const iterationSummaries = events.filter((e) => e.eventType === 'turn_summary');
+    const iterationSummaries = lines.filter((l) => l.includes('[turn_summary]'));
     expect(iterationSummaries.length).toBe(2); // Two iterations
+  });
+
+  // ── Test: message ordering — assistant(tool_calls) before tool results ──
+
+  it('sends assistant message with tool_calls before tool result messages', async () => {
+    const db = freshDb(SQL);
+    const store = createInMemoryStore(db);
+    const capturedMessages: Array<{ role: string }> = [];
+
+    const model: ChatModel = {
+      complete: vi.fn()
+        .mockResolvedValueOnce({
+          kind: 'tool_calls',
+          calls: [{ id: 'tc-1', name: 'safe_tool', arguments: { x: 1 } }],
+          usage: { prompt: 50, completion: 20, total: 70 },
+        } satisfies ModelTurnOutput)
+        .mockResolvedValueOnce({
+          kind: 'message', content: 'done',
+          usage: { prompt: 80, completion: 10, total: 90 },
+        } satisfies ModelTurnOutput),
+    };
+
+    // Spy on the model to capture message order
+    const origComplete = model.complete;
+    model.complete = (async (input) => {
+      capturedMessages.push(...input.messages.map((m) => ({ role: m.role })));
+      return origComplete(input);
+    }) as ChatModel['complete'];
+
+    const safety = new SafetyEvaluator(['safe_tool'], []);
+    const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
+    const audit = new AuditLog(auditDir);
+    const executor = vi.fn().mockResolvedValue({ content: 'tool ok' });
+    const tools: ToolDefinition[] = [{ name: 'safe_tool', description: 'safe', category: 'readonly', executor }];
+
+    await runAgentTurn(defaultInput({ messages: [{ role: 'user', content: 'Hi' }], model, tools, safety, store, audit }));
+
+    // Verify: the message sent to model includes assistant(tool_calls) before tool result
+    const assistantIdx = capturedMessages.findIndex((m) => m.role === 'assistant');
+    const toolIdx = capturedMessages.findIndex((m) => m.role === 'tool');
+    expect(assistantIdx).toBeGreaterThan(-1);
+    expect(toolIdx).toBeGreaterThan(-1);
+    expect(assistantIdx).toBeLessThan(toolIdx);
+  });
+
+  // ── Test: token usage tracking ─────────────────────────────────
+
+  it('accumulates token usage across iterations and returns it', async () => {
+    const db = freshDb(SQL);
+    const store = createInMemoryStore(db);
+    const model: ChatModel = {
+      complete: vi.fn()
+        .mockResolvedValueOnce({
+          kind: 'tool_calls',
+          calls: [{ id: 'tc-1', name: 'safe_tool', arguments: {} }],
+          usage: { prompt: 100, completion: 50, total: 150 },
+        } satisfies ModelTurnOutput)
+        .mockResolvedValueOnce({
+          kind: 'message', content: 'final',
+          usage: { prompt: 200, completion: 30, total: 230 },
+        } satisfies ModelTurnOutput),
+    };
+    const safety = new SafetyEvaluator(['safe_tool'], []);
+    const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
+    const audit = new AuditLog(auditDir);
+    const executor = vi.fn().mockResolvedValue({ content: 'ok' });
+    const tools: ToolDefinition[] = [{ name: 'safe_tool', description: 'safe', category: 'readonly', executor }];
+
+    const result = await runAgentTurn(defaultInput({ messages: [{ role: 'user', content: 'Hi' }], model, tools, safety, store, audit }));
+
+    expect(result.status).toBe('completed');
+    expect(result.usage).toEqual({ prompt: 300, completion: 80, total: 380, cached: 0 });
   });
 
   // ── Test: Non-model error is propagated ──────────────────────────

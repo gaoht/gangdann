@@ -5,6 +5,8 @@ export interface AgentMessage {
   content: string;
   name?: string;
   toolCallId?: string;
+  /** Assistant messages with tool calls must include this for OpenAI API ordering */
+  tool_calls?: Array<{ id: string; name: string; arguments: unknown }>;
 }
 
 export interface ToolCallRequest {
@@ -13,6 +15,13 @@ export interface ToolCallRequest {
   arguments: Record<string, unknown>;
 }
 
+export interface TokenUsage {
+  prompt: number;
+  completion: number;
+  total: number;
+  cached?: number;
+}
+
 export type ModelTurnOutput =
-  | { kind: 'message'; content: string }
-  | { kind: 'tool_calls'; content?: string; calls: ToolCallRequest[] };
+  | { kind: 'message'; content: string; usage?: TokenUsage }
+  | { kind: 'tool_calls'; content?: string; calls: ToolCallRequest[]; usage?: TokenUsage };

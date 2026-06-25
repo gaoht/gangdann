@@ -164,7 +164,7 @@ const MEMORY_REINDEX_PARAMS = {
  */
 export function createMemorySearchTool(db: Database): ToolDefinition {
   return {
-    name: 'memory.search',
+    name: 'memory_search',
     description:
       'Search the agent\'s long-term memory for information relevant to the current task.',
     category: 'readonly',
@@ -200,7 +200,7 @@ export function createMemoryWriteTool(
   const memoryPath = join(workspaceRoot, 'memory.md');
 
   return {
-    name: 'memory.write',
+    name: 'memory_write',
     description:
       'Append a new entry to long-term memory. The memory file lives at the workspace root as memory.md.',
     category: 'write',
@@ -238,7 +238,7 @@ export function createMemoryReindexTool(
   const memoryPath = join(workspaceRoot, 'memory.md');
 
   return {
-    name: 'memory.reindex',
+    name: 'memory_reindex',
     description:
       'Rebuild the memory search index from memory.md. Does not modify the source file.',
     category: 'readonly',

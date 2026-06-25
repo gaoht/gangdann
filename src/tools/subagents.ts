@@ -44,7 +44,7 @@ export interface AgentRunToolDeps {
  */
 export function createAgentRunTool(deps: AgentRunToolDeps): ToolDefinition {
   return {
-    name: 'agent.run',
+    name: 'agent_run',
     description:
       'Run a synchronous sub-agent with a specific capability preset. ' +
       'The researcher preset provides only read-only tools for safe exploration. ' +
@@ -101,6 +101,7 @@ export function createAgentRunTool(deps: AgentRunToolDeps): ToolDefinition {
       deps.audit.append({
         ts: new Date().toISOString(),
         category: 'trace',
+        level: 'info',
         eventType: 'agent.run.start',
         agentId: ctx.agentId,
         sessionId: deps.sessionId,

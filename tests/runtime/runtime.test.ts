@@ -2,7 +2,7 @@ import { describe, expect, it, beforeAll, beforeEach, afterEach } from 'vitest';
 import type { Database } from 'sql.js';
 import initSqlJs from 'fts5sqljs';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -107,6 +107,15 @@ class FakeChannel implements ChannelPort {
     replyToExternalMessageId?: string;
   }): Promise<void> {
     this.sentConfirmations.push(input);
+  }
+
+  async sendProgress(_input: {
+    agentId: string;
+    sessionId: string;
+    text: string;
+  }): Promise<void> {
+    // Progress is intentionally NOT tracked in sentTexts to avoid
+    // interfering with polling-based tests.
   }
 
   async inject(envelope: InboundEnvelope): Promise<void> {
@@ -382,6 +391,7 @@ describe('AgentRuntime', () => {
     expect(channel.sentConfirmations).toHaveLength(1);
     expect(channel.sentConfirmations[0].text).toContain('dangerous_tool');
     expect(channel.sentConfirmations[0].agentId).toBe('agent-1');
+    // Progress goes via sendProgress, not sendText
     expect(channel.sentTexts).toHaveLength(0);
   });
 
@@ -495,5 +505,44 @@ describe('AgentRuntime', () => {
     expect(model.callCount).toBe(1);   // new worker ran
     expect(channel.sentTexts).toHaveLength(1);
     expect(channel.sentTexts[0].text).toBe('Next turn');
+  });
+
+  // ── Test: system prompt is included as the first message ─────
+
+  it('includes system prompt as the first message when calling model', async () => {
+    db = new SQL.Database();
+    migrate(db);
+    upsertAgent(db, { agentId: 'agent-1', modelId: 'test-model', workspaceRoot: toolContext.workspaceRoot });
+    const runtime = new AgentRuntime(db, audit, locks, model, tools, safety, toolContext, defaultLimits, inboxes);
+    runtime.attachChannel(channel);
+
+    await channel.inject(makeEnvelope({ text: 'Hello' }));
+    await flushMicrotasks();
+
+    expect(model.completions.length).toBeGreaterThan(0);
+    const messages = model.completions[0].messages;
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain('gangdann');
+  });
+
+  // ── Test: token usage is tracked and returned ─────────────────
+
+  it('returns token usage from completed turn', async () => {
+    db = new SQL.Database();
+    migrate(db);
+    upsertAgent(db, { agentId: 'agent-1', modelId: 'test-model', workspaceRoot: toolContext.workspaceRoot });
+    const runtime = new AgentRuntime(db, audit, locks, model, tools, safety, toolContext, defaultLimits, inboxes);
+    runtime.attachChannel(channel);
+
+    model.setResponse({ kind: 'message', content: 'OK', usage: { prompt: 50, completion: 20, total: 70 } });
+
+    await channel.inject(makeEnvelope({ text: 'Hello' }));
+    await flushMicrotasks();
+
+    // Verify token usage was logged
+    const logContent = readFileSync(join(auditDir, 'logs', 'daemon.log'), 'utf-8');
+    expect(logContent).toContain('[token_usage]');
+    expect(logContent).toContain('70 tokens');
   });
 });

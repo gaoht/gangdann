@@ -20,7 +20,10 @@ export function ensureAgentWorkspace(options: EnsureAgentWorkspaceOptions): stri
   mkdirSync(abs, { recursive: true });
   mkdirSync(join(abs, 'sessions'), { recursive: true });
   mkdirSync(join(abs, 'logs'), { recursive: true });
-  mkdirSync(join(abs, 'skills'), { recursive: true });
+
+  // skills/ directory for Claude Code-compatible skill folders
+  const skillsDir = join(abs, 'skills');
+  mkdirSync(skillsDir, { recursive: true });
 
   // Create seed files (only if they don't already exist)
   const agentMd = join(abs, 'agent.md');

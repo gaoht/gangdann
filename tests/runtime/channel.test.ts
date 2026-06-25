@@ -36,7 +36,7 @@ describe("ChannelPort contract", () => {
       const env = envelopes[0];
       expect(env.agentId).toBe("default");
       expect(env.channel).toBe("local_repl");
-      expect(env.externalSessionId).toBe("local:default");
+      expect(env.externalSessionId).toBe("local:default:0");
       expect(env.externalMessageId).toMatch(/^local:/);
       expect(env.text).toBe("test message");
       expect(env.raw).toBeUndefined();
@@ -52,7 +52,7 @@ describe("ChannelPort contract", () => {
       await channel.inject("msg", { agentId: "my-agent" });
       const env = envelopes[0];
       expect(env.agentId).toBe("my-agent");
-      expect(env.externalSessionId).toBe("local:my-agent");
+      expect(env.externalSessionId).toBe("local:my-agent:0");
     });
 
     it("passes raw data through when provided", async () => {

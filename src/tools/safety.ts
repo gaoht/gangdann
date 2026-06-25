@@ -15,11 +15,21 @@ export type SafetyDecision =
  * they do NOT decide who approves them or whether they are allowed.
  *
  * Rules (in evaluation order):
- * 1. Tool not in the agent's allowlist → deny
- * 2. Tool is readonly → allow
- * 3. Tool is write or high_risk with approvers → confirm
- * 4. Tool is write or high_risk without approvers → deny
+ * 1. System tools (Skill, memory, agent_run) → skip allowlist, go risk-based
+ * 2. Tool not in the agent's allowlist → deny
+ * 3. Tool is readonly → allow
+ * 4. Tool is write or high_risk with approvers → confirm
+ * 5. Tool is write or high_risk without approvers → deny
  */
+
+const SYSTEM_TOOLS = new Set([
+  'Skill',
+  'memory_search',
+  'memory_write',
+  'memory_reindex',
+  'agent_run',
+]);
+
 export class SafetyEvaluator {
   constructor(
     private readonly allowlist: string[],
@@ -27,8 +37,11 @@ export class SafetyEvaluator {
   ) {}
 
   evaluate(tool: ToolDefinition): SafetyDecision {
+    // Rule 0: System tools bypass allowlist, then go through risk rules
+    const inAllowlist = this.allowlist.includes(tool.name) || SYSTEM_TOOLS.has(tool.name);
+
     // Rule 1: Not in allowlist
-    if (!this.allowlist.includes(tool.name)) {
+    if (!inAllowlist) {
       return {
         action: 'deny',
         reason: `Tool "${tool.name}" is not in the agent allowlist`,

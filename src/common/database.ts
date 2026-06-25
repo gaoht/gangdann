@@ -2,6 +2,8 @@ import type { Database } from 'sql.js';
 import initSqlJs from 'fts5sqljs';
 import { migrate } from './schema.js';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 // ── Record types ───────────────────────────────────────────
 
@@ -57,11 +59,38 @@ export interface MemoryChunkRecord {
 
 // ── openStateDatabase ──────────────────────────────────────
 
+let _dbPath: string | null = null;
+let _db: Database | null = null;
+
 export async function openStateDatabase(path: string): Promise<Database> {
   const SQL = await initSqlJs();
-  const db = new SQL.Database(path);
-  migrate(db);
-  return db;
+  if (existsSync(path)) {
+    try {
+      const buffer = readFileSync(path);
+      _db = new SQL.Database(new Uint8Array(buffer));
+    } catch {
+      // 文件损坏，从内存重建
+      _db = new SQL.Database();
+    }
+  } else {
+    mkdirSync(dirname(path), { recursive: true });
+    _db = new SQL.Database();
+  }
+  _dbPath = path;
+  migrate(_db);
+  return _db;
+}
+
+export function saveDatabase(): void {
+  if (_db && _dbPath) {
+    writeFileSync(_dbPath, Buffer.from(_db.export()));
+  }
+}
+
+export function closeDatabase(): void {
+  _db?.close();
+  _db = null;
+  _dbPath = null;
 }
 
 // ── upsertAgent ────────────────────────────────────────────
@@ -80,6 +109,7 @@ export function upsertAgent(
        updated_at     = datetime('now')`,
     [input.agentId, input.feishuAppId ?? null, input.modelId, input.workspaceRoot],
   );
+  saveDatabase();
 }
 
 // ── createOrGetSession ─────────────────────────────────────
@@ -95,6 +125,7 @@ export function createOrGetSession(
      VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`,
     [id, input.agentId, input.channel, input.externalId],
   );
+  saveDatabase();
 
   const stmt = db.prepare(
     `SELECT id, agent_id, channel, external_id, created_at, updated_at
@@ -143,6 +174,7 @@ export function appendMessage(
       input.externalMessageId ?? null,
     ],
   );
+  saveDatabase();
 
   const stmt = db.prepare(
     `SELECT id, agent_id, session_id, role, content, tool_call_id, tool_name, external_message_id, created_at
@@ -211,6 +243,7 @@ export function createConfirmation(
       input.expiresAt,
     ],
   );
+  saveDatabase();
 
   const stmt = db.prepare(
     `SELECT id, agent_id, session_id, tool_call_id, tool_name, parameters, message, status, approver_user_id, resolved_at, expires_at, created_at
@@ -241,6 +274,7 @@ export function resolveConfirmation(
      WHERE id = ?`,
     [input.status, input.approverUserId ?? null, input.confirmationId],
   );
+  saveDatabase();
 
   const stmt = db.prepare(
     `SELECT id, agent_id, session_id, tool_call_id, tool_name, parameters, message, status, approver_user_id, resolved_at, expires_at, created_at
@@ -277,6 +311,7 @@ export function replaceMemoryChunks(
 
   // Rebuild FTS index to stay in sync
   db.exec("INSERT INTO memory_chunks_fts(memory_chunks_fts) VALUES('rebuild')");
+  saveDatabase();
 }
 
 // ── searchMemory ───────────────────────────────────────────

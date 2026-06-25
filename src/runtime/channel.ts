@@ -22,6 +22,12 @@ export interface ChannelPort {
     text: string;
     replyToExternalMessageId?: string;
   }): Promise<void>;
+  /** Tool-call progress. CLI shows inline without line break; Feishu uses separate card. */
+  sendProgress(input: {
+    agentId: string;
+    sessionId: string;
+    text: string;
+  }): Promise<void>;
   sendConfirmation(input: {
     agentId: string;
     sessionId: string;

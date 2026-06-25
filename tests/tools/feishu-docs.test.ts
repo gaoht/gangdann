@@ -23,7 +23,7 @@ function makeAgentConfig(overrides: Partial<ResolvedAgentConfig> = {}): Resolved
       apiKey: 'sk-test',
       model: 'gpt-4',
     },
-    tools: ['feishu.doc.search', 'feishu.doc.read'],
+    tools: ['feishu_doc_search', 'feishu_doc_read'],
     skills: [],
     approverUserIds: [],
     workspaceRoot: '/tmp/ws/agent-1',
@@ -120,12 +120,12 @@ describe('createFeishuDocTools', () => {
       const port = new FakeDocumentPort();
       const tools = createFeishuDocTools(config, port);
       expect(tools).toHaveLength(2);
-      expect(tools[0].name).toBe('feishu.doc.search');
-      expect(tools[1].name).toBe('feishu.doc.read');
+      expect(tools[0].name).toBe('feishu_doc_search');
+      expect(tools[1].name).toBe('feishu_doc_read');
     });
   });
 
-  describe('feishu.doc.search', () => {
+  describe('feishu_doc_search', () => {
     it('returns results with title and token for the agent app', async () => {
       const config = makeAgentConfig();
       const port = new FakeDocumentPort();
@@ -217,7 +217,7 @@ describe('createFeishuDocTools', () => {
     });
   });
 
-  describe('feishu.doc.read', () => {
+  describe('feishu_doc_read', () => {
     it('returns document content for a docx token', async () => {
       const config = makeAgentConfig();
       const port = new FakeDocumentPort();

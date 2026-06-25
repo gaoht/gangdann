@@ -43,21 +43,21 @@ describe('createLocalWorkspaceTools', () => {
     const tools = createLocalWorkspaceTools(sandbox);
     expect(tools).toHaveLength(4);
     const names = tools.map((t) => t.name).sort();
-    expect(names).toEqual(['bash', 'file.read', 'file.write', 'search']);
+    expect(names).toEqual(['bash', 'file_read', 'file_write', 'search']);
   });
 
   // ── file.read ──────────────────────────────────────────────────
 
-  describe('file.read', () => {
+  describe('file_read', () => {
     it('has category readonly', () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       expect(tool.category).toBe('readonly');
     });
 
     it('has description and parameters', () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       expect(tool.description).toBeTruthy();
       expect(tool.parameters).toBeDefined();
       expect((tool.parameters as Record<string, unknown>).type).toBe('object');
@@ -65,42 +65,42 @@ describe('createLocalWorkspaceTools', () => {
 
     it('reads a file in workspace root', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({ path: 'hello.txt' }, makeCtx(workspaceRoot));
       expect(result.content).toBe('Hello, World!');
     });
 
     it('reads a file in a subdirectory', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({ path: 'subdir/nested.txt' }, makeCtx(workspaceRoot));
       expect(result.content).toBe('Nested content here.');
     });
 
     it('blocks traversal via ..', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({ path: '../etc/passwd' }, makeCtx(workspaceRoot));
       expect(result.content).toContain('outside workspace');
     });
 
     it('blocks absolute paths outside workspace', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({ path: '/etc/passwd' }, makeCtx(workspaceRoot));
       expect(result.content).toContain('outside workspace');
     });
 
     it('returns error for non-existent file', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({ path: 'nonexistent.txt' }, makeCtx(workspaceRoot));
       expect(result.content).toContain('Error');
     });
 
     it('blocks missing path argument', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.read');
+      const tool = findTool(tools, 'file_read');
       const result = await tool.executor({}, makeCtx(workspaceRoot));
       expect(result.content).toContain('path');
     });
@@ -108,23 +108,23 @@ describe('createLocalWorkspaceTools', () => {
 
   // ── file.write ─────────────────────────────────────────────────
 
-  describe('file.write', () => {
+  describe('file_write', () => {
     it('has category write', () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
       expect(tool.category).toBe('write');
     });
 
     it('has description and parameters', () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
       expect(tool.description).toBeTruthy();
       expect(tool.parameters).toBeDefined();
     });
 
     it('writes a new file in workspace root', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
       const filePath = join(workspaceRoot, 'new-file.txt');
 
       const result = await tool.executor(
@@ -138,7 +138,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('writes a file in a subdirectory', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
       const filePath = join(workspaceRoot, 'subdir', 'new-nested.txt');
 
       const result = await tool.executor(
@@ -152,7 +152,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('overwrites an existing file', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
       const filePath = join(workspaceRoot, 'hello.txt');
 
       const result = await tool.executor(
@@ -166,7 +166,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('blocks traversal via ..', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
 
       const result = await tool.executor(
         { path: '../../etc/malicious.sh', content: 'bad' },
@@ -178,7 +178,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('blocks absolute paths outside workspace', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
 
       const result = await tool.executor(
         { path: '/tmp/hack.sh', content: 'bad' },
@@ -190,7 +190,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('blocks missing path argument', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
 
       const result = await tool.executor(
         { content: 'no path' },
@@ -202,7 +202,7 @@ describe('createLocalWorkspaceTools', () => {
 
     it('blocks missing content argument', async () => {
       const tools = createLocalWorkspaceTools(sandbox);
-      const tool = findTool(tools, 'file.write');
+      const tool = findTool(tools, 'file_write');
 
       const result = await tool.executor(
         { path: 'some-file.txt' },
