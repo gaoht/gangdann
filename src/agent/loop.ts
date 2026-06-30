@@ -60,6 +60,9 @@ export interface RunAgentTurnInput {
   toolContext: ToolContext;
   /** Progress callback: sends intermediate tool call/result to the channel */
   sendProgress?: (text: string) => void;
+  /** CLI inline confirmation callback. Called when a tool requires confirmation
+   * and no approvers are configured (LocalReplChannel). Return true to allow. */
+  confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────
@@ -213,7 +216,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
     iteration++;
 
     // Write turn summary trace
-    writeTrace(audit, input, { eventType: 'turn_summary', summary: `Turn iteration ${iteration}/${limits.maxTurnIterations}`, data: { iteration, messageCount: currentMessages.length } });
+    writeTrace(audit, input, { eventType: 'turn_summary', summary: `Turn iteration ${iteration}/${limits.maxTurnIterations}`, data: { iteration, messageCount: currentMessages.length, thinking: 'enabled' } });
 
     // --- Call model ---
     let output: ModelTurnOutput;
@@ -222,6 +225,12 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
         messages: currentMessages,
         tools: modelTools.length > 0 ? modelTools : [],
       });
+
+      // Log thinking/reasoning usage if model returned it
+      const thinkingLen = (output as any).reasoning?.length ?? 0;
+      if (thinkingLen > 0) {
+        writeTrace(audit, input, { eventType: 'model.thinking', summary: `Model thought for ~${thinkingLen} chars`, data: { thinkingChars: thinkingLen }, level: 'debug' });
+      }
     } catch (err: unknown) {
       if (isModelTimeoutError(err)) {
         writeTrace(audit, input, { eventType: 'model.timeout', summary: `Model call timed out on iteration ${iteration}`, data: { iteration, timeoutMs: (err as ModelTimeoutError).timeoutMs }, level: 'error' });
@@ -295,33 +304,54 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
 
       // Handle decision
       if (decision.action === 'confirm') {
-        writeConv(audit, input, 'tool_result', `⏳ 等待确认: ${decision.reason}`);
-        input.sendProgress?.(`⏳ ${call.name}: 等待确认`);
-        // Create confirmation and return waiting_confirmation
-        const expiresAt = new Date(
-          Date.now() + limits.confirmationTimeoutMinutes * 60 * 1000,
-        ).toISOString();
+        // CLI mode: confirm inline without blocking the turn
+        if (input.confirmInline) {
+          const approved = await input.confirmInline({ toolName: call.name, args: call.arguments as Record<string, unknown> });
+          if (approved) {
+            writeConv(audit, input, 'tool_result', `✅ ${call.name}: confirmed inline`);
+            input.sendProgress?.(`✅ ${call.name}: 已确认`);
+          } else {
+            const denyText = `Tool "${call.name}" rejected by user`;
+            currentMessages.push({
+              role: 'tool',
+              content: denyText,
+              toolCallId: call.id,
+              name: call.name,
+            });
+            writeConv(audit, input, 'tool_result', `🚫 ${call.name}: ${denyText}`);
+            input.sendProgress?.(`🚫 ${call.name}: 已拒绝`);
+            writeTrace(audit, input, { eventType: 'tool.denied', summary: denyText, data: { toolCallId: call.id, toolName: call.name } });
+            continue; // skip execution, continue loop
+          }
+        } else {
+          // Feishu mode: persist confirmation and wait for external resolution
+          writeConv(audit, input, 'tool_result', `⏳ 等待确认: ${decision.reason}`);
+          input.sendProgress?.(`⏳ ${call.name}: 等待确认`);
+          const expiresAt = new Date(
+            Date.now() + limits.confirmationTimeoutMinutes * 60 * 1000,
+          ).toISOString();
 
-        const params = JSON.stringify(call.arguments);
-        const message = `Confirm execution of tool "${call.name}"?`;
+          const params = JSON.stringify(call.arguments);
+          const message = `Confirm execution of tool "${call.name}"?`;
 
-        const conf = store.createConfirmation({
-          agentId,
-          sessionId,
-          toolCallId: call.id,
-          toolName: call.name,
-          parameters: params,
-          message,
-          expiresAt,
-        });
+          const conf = store.createConfirmation({
+            agentId,
+            sessionId,
+            toolCallId: call.id,
+            toolName: call.name,
+            parameters: params,
+            message,
+            expiresAt,
+          });
 
-        writeTrace(audit, input, { eventType: 'tool.confirm', summary: `Tool "${call.name}" requires confirmation`, data: { toolCallId: call.id, toolName: call.name, confirmationId: conf.id, preview: decision.reason }, level: 'info' });
+          writeTrace(audit, input, { eventType: 'tool.confirm', summary: `Tool "${call.name}" requires confirmation`, data: { toolCallId: call.id, toolName: call.name, confirmationId: conf.id, preview: decision.reason }, level: 'info' });
 
-        return { usage: totalUsage,
-          status: 'waiting_confirmation',
-          confirmationId: conf.id,
-          prompt: decision.preview,
-        };
+          return { usage: totalUsage,
+            status: 'waiting_confirmation',
+            confirmationId: conf.id,
+            prompt: decision.preview,
+          };
+        }
       }
 
       // Execute tool (for both 'allow' and 'deny' decisions)
@@ -354,10 +384,55 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
       input.sendProgress?.(`${icon} ${call.name}: ${result.outcome === 'executed' ? '完成' : result.outcome}`);
     }
 
+    // --- Wrap-up on last iteration ---
+    // Don't let the model call tools on the last turn — force a final answer.
+    if (iteration === limits.maxTurnIterations - 1) {
+      currentMessages.push({
+        role: 'user',
+        content: '<system-reminder>You have reached the maximum number of tool call iterations. Do NOT call any more tools. Summarize what you have found so far and provide a complete answer to the user\'s original question based on the information you already have. If you don\'t have enough data, clearly state what is missing.</system-reminder>',
+      });
+      continue; // loop back — last iteration, no tools this time
+    }
+
+    // Last iteration: call model with ZERO tools, forcing a text response
+    if (iteration === limits.maxTurnIterations) {
+      try {
+        writeTrace(audit, input, { eventType: 'turn_summary', summary: `Turn iteration ${iteration}/${limits.maxTurnIterations} (final, no tools)`, data: { iteration } });
+        const finalOutput = await model.complete({
+          messages: currentMessages,
+          tools: [], // no tools — force text response
+        });
+
+        if (finalOutput.usage) {
+          totalUsage.prompt += finalOutput.usage.prompt;
+          totalUsage.completion += finalOutput.usage.completion;
+          totalUsage.total += finalOutput.usage.total;
+          totalUsage.cached = (totalUsage.cached ?? 0) + (finalOutput.usage.cached ?? 0);
+        }
+
+        if (finalOutput.kind === 'message') {
+          store.appendMessage({ agentId, sessionId, role: 'assistant', content: finalOutput.content });
+          writeTrace(audit, input, { eventType: 'turn_complete', summary: `Turn completed in ${iteration} iteration(s) (wrapped up at limit)`, data: { iteration, outputKind: 'message' } });
+          return { status: 'completed', text: finalOutput.content, usage: totalUsage };
+        }
+
+        // Even if model tried to call tools on the last turn, use whatever text it produced
+        const fallbackText = finalOutput.content ?? '(No response)';
+        store.appendMessage({ agentId, sessionId, role: 'assistant', content: fallbackText });
+        return { status: 'completed', text: fallbackText, usage: totalUsage };
+      } catch (err: unknown) {
+        writeTrace(audit, input, { eventType: 'turn_complete', summary: `Last-iteration model call failed after max iterations`, data: { iteration }, level: 'error' });
+        return {
+          status: 'failed',
+          reason: `Exceeded maximum turn iterations (${limits.maxTurnIterations}) — final call failed`, usage: totalUsage,
+        };
+      }
+    }
+
     // Continue loop — next iteration will call model with updated messages
   }
 
-  // Exceeded max iterations
+  // Should not reach here (handled in the loop), but safety net
   writeTrace(audit, input, { eventType: 'max_iterations_exceeded', summary: `Exceeded maximum turn iterations (${limits.maxTurnIterations})`, data: { maxTurnIterations: limits.maxTurnIterations, iterations: iteration }, level: 'warn' });
 
   return {

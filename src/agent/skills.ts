@@ -59,16 +59,49 @@ export function formatSkillListing(skills: SkillEntry[]): string {
 const MAX_DESC_LENGTH = 250;
 
 function extractDescription(markdown: string): string {
-  const fmMatch = markdown.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  const fmMatch = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   if (fmMatch) {
     const fm = fmMatch[1];
     const descMatch = fm.match(/^description:\s*(.+)$/m);
-    // Frontmatter description is author-curated — no truncation
-    if (descMatch) return descMatch[1].trim();
+    if (descMatch) {
+      const captured = descMatch[1].trim();
+      // YAML block scalar indicators (|, |-, >, >-) — extract indented block
+      if (/^\|[\-+]?$|^>[\-+]?$/.test(captured)) {
+        const block = extractYamlBlock(fm, 'description:');
+        if (block) return block;
+      }
+      // Frontmatter description is author-curated — no truncation
+      return captured;
+    }
     const content = fmMatch[2].trimStart();
     return extractFirstNonHeading(content);
   }
   return extractFirstNonHeading(markdown);
+}
+
+/** Pull the indented content that follows a YAML block-scalar key. */
+function extractYamlBlock(fm: string, key: string): string | null {
+  const lines = fm.split(/\r?\n/);
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith(key)) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx < 0) return null;
+  const block: string[] = [];
+  for (let i = idx + 1; i < lines.length; i++) {
+    const s = lines[i];
+    if (s.startsWith('  ') || s.startsWith('\t')) {
+      block.push(s.trimStart());
+    } else if (s.trim() === '' && block.length > 0) {
+      block.push('');
+    } else {
+      break;
+    }
+  }
+  return block.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function extractFirstNonHeading(text: string): string {

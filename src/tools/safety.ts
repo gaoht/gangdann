@@ -18,8 +18,7 @@ export type SafetyDecision =
  * 1. System tools (Skill, memory, agent_run) → skip allowlist, go risk-based
  * 2. Tool not in the agent's allowlist → deny
  * 3. Tool is readonly → allow
- * 4. Tool is write or high_risk with approvers → confirm
- * 5. Tool is write or high_risk without approvers → deny
+ * 4. Tool is write or high_risk → confirm (Feishu: notification; CLI: inline prompt)
  */
 
 const SYSTEM_TOOLS = new Set([
@@ -56,22 +55,18 @@ export class SafetyEvaluator {
       };
     }
 
-    // Rule 3: Write or high_risk with approvers → confirm
-    if (
-      (tool.category === 'write' || tool.category === 'high_risk') &&
-      this.approverUserIds.length > 0
-    ) {
+    // Rule 3: Write or high_risk → always confirm
+    // Feishu channel: sends approval notification to approverUserIds
+    // CLI channel: prompts inline (resolverUserId check skipped when no approvers)
+    if (tool.category === 'write' || tool.category === 'high_risk') {
+      const approversNote = this.approverUserIds.length > 0
+        ? ` Approval from: ${this.approverUserIds.join(', ')}.`
+        : '';
       return {
         action: 'confirm',
-        reason: `Tool "${tool.name}" (${tool.category}) requires approval from: ${this.approverUserIds.join(', ')}`,
+        reason: `Tool "${tool.name}" (${tool.category}) requires confirmation.${approversNote}`,
         preview: `Executing ${tool.name} — ${tool.description}`,
       };
     }
-
-    // Rule 4: Write or high_risk without approvers → deny
-    return {
-      action: 'deny',
-      reason: `Tool "${tool.name}" (${tool.category}) has no approvers configured`,
-    };
   }
 }

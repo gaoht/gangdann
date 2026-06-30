@@ -36,6 +36,11 @@ export interface BuildSystemPromptInput {
 export function buildSystemPrompt(input: BuildSystemPromptInput): string {
   const parts: string[] = [];
 
+  // 0. Current date context — model training cutoff may predate today
+  const today = new Date();
+  const dateStr = today.toISOString().slice(0, 10); // YYYY-MM-DD
+  parts.push(`<system-reminder>\nToday's date is ${dateStr}. When searching for current information or recent events, use this year.\n</system-reminder>\n`);
+
   // 1. Built-in rules
   parts.push(BUILT_IN_RULES);
 

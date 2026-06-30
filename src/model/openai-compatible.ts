@@ -75,6 +75,10 @@ export class OpenAICompatibleModel implements ChatModel {
             })) } : {}),
           })) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
           ...(input.tools.length > 0 ? { tools: input.tools as OpenAI.Chat.Completions.ChatCompletionTool[] } : {}),
+          // Enable thinking (deepseek / anthropic compatible endpoints)
+          extra_body: {
+            thinking: { type: 'enabled' },
+          },
         },
         { signal: controller.signal },
       );
@@ -84,7 +88,14 @@ export class OpenAICompatibleModel implements ChatModel {
         throw new ModelCallError('模型未返回任何选择');
       }
 
-      const message = choice.message;
+      const message = choice.message as OpenAI.Chat.Completions.ChatCompletionMessage & { reasoning_content?: string };
+      const reasoning = (message as any).reasoning_content ?? undefined;
+      const usage = response.usage ? {
+        prompt: response.usage.prompt_tokens,
+        completion: response.usage.completion_tokens + (response.usage.completion_tokens_details as any)?.reasoning_tokens ?? 0,
+        total: response.usage.total_tokens,
+        cached: (response.usage?.prompt_tokens_details as any)?.cached_tokens ?? 0,
+      } : undefined;
 
       // Tool calls
       if (message.tool_calls && message.tool_calls.length > 0) {
@@ -93,22 +104,11 @@ export class OpenAICompatibleModel implements ChatModel {
           name: tc.function.name,
           arguments: JSON.parse(tc.function.arguments) as Record<string, unknown>,
         }));
-        const cachedTokens = (response.usage?.prompt_tokens_details as any)?.cached_tokens ?? 0;
-        return {
-          kind: 'tool_calls',
-          content: message.content ?? undefined,
-          calls,
-          usage: response.usage ? { prompt: response.usage.prompt_tokens, completion: response.usage.completion_tokens, total: response.usage.total_tokens, cached: cachedTokens } : undefined,
-        };
+        return { kind: 'tool_calls', content: message.content ?? undefined, calls, usage, reasoning };
       }
 
       // Plain text
-      const cachedTokens = (response.usage?.prompt_tokens_details as any)?.cached_tokens ?? 0;
-      return {
-        kind: 'message',
-        content: message.content ?? '',
-        usage: response.usage ? { prompt: response.usage.prompt_tokens, completion: response.usage.completion_tokens, total: response.usage.total_tokens, cached: cachedTokens } : undefined,
-      };
+      return { kind: 'message', content: message.content ?? '', usage, reasoning };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
 

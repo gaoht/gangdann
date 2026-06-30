@@ -20,6 +20,7 @@ export const KNOWN_TOOLS = [
   'agent_run',
   'web_fetch',
   'web_search',
+  'web_llm_search',
   'Skill',
 ] as const;
 
@@ -48,9 +49,14 @@ const limitsSchema = z.object({
   toolTimeoutSeconds: z.number().optional(),
 });
 
+const toolConfigSchema = z.object({
+  userAgent: z.string().optional(),
+  model: z.string().optional(),
+});
+
 const agentSchema = z.object({
   id: z.string(),
-  model: z.string().optional(),
+  model: z.string(),
   tools: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
   approverUserIds: z.array(z.string()).optional(),
@@ -59,9 +65,9 @@ const agentSchema = z.object({
 
 export const configSchema = z.object({
   models: z.record(z.string(), modelSchema).optional().default({}),
-  defaultModel: z.string().optional(),
   agents: z.array(agentSchema).optional().default([]),
   limits: limitsSchema.optional().default({}),
+  tools: z.record(z.string(), toolConfigSchema).optional().default({}),
 });
 
 // --- Derived types ---
@@ -70,6 +76,7 @@ export type FeishuBotConfig = z.infer<typeof feishuBotSchema>;
 export type ModelConfig = z.infer<typeof modelSchema>;
 export type LimitsConfig = z.infer<typeof limitsSchema>;
 export type AgentConfig = z.infer<typeof agentSchema>;
+export type ToolConfig = z.infer<typeof toolConfigSchema>;
 export type Config = z.infer<typeof configSchema>;
 
 export interface ResolvedAgentConfig {
@@ -92,10 +99,14 @@ export interface ResolvedAgentConfig {
 const DEFAULTS = {
   confirmationTimeoutSeconds: 600,
   turnTimeoutSeconds: 180,
-  maxTurnIterations: 20,
+  maxTurnIterations: 15,
   maxWorkerConcurrency: 4,
   maxChildAgentConcurrency: 2,
   toolTimeoutSeconds: 60,
+  tools: {
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  },
 } as const;
 
 // --- Load config ---
@@ -114,7 +125,7 @@ export function resolveAgent(config: Config, agentId: string): ResolvedAgentConf
     throw new Error(`agent 未找到: ${agentId}`);
   }
 
-  const modelRef = agent.model ?? config.defaultModel;
+  const modelRef = agent.model;
   if (!modelRef) {
     throw new Error(`agent "${agentId}" 未指定 model 且未设置 defaultModel`);
   }
@@ -148,6 +159,67 @@ export function resolveAgent(config: Config, agentId: string): ResolvedAgentConf
   };
 }
 
+export interface ResolvedToolModel {
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutSeconds?: number;
+}
+
+export type ToolResolvedConfig = {
+  userAgent: string;
+  /** Resolved model for tools that call a model internally (e.g. web_llm_search). */
+  model?: ResolvedToolModel;
+};
+
+/**
+ * Resolve per-tool configuration with defaults.
+ *
+ * Merges: global defaults → global `tools.<toolName>` overrides.
+ * Keys in config.json's `tools` map are tool names (e.g. "web_fetch", "web_llm_search").
+ *
+ * @param config       The full parsed config.
+ * @param toolName     Tool name to look up in `config.tools`.
+ * @param agentModel   The agent's resolved model (used as fallback when tool has no model configured).
+ */
+export function resolveToolConfig(
+  config: Config,
+  toolName: string,
+  agentModel: ModelConfig,
+): ToolResolvedConfig {
+  const global = config.tools[toolName] ?? {};
+
+  // Resolve the model: tool-specific model ref → agent's model
+  let model: ResolvedToolModel | undefined;
+  const modelRef = global.model;
+  if (modelRef) {
+    const m = config.models[modelRef];
+    if (m) {
+      model = {
+        provider: m.provider,
+        baseUrl: m.baseUrl,
+        apiKey: m.apiKey,
+        model: m.model,
+        timeoutSeconds: m.timeoutSeconds,
+      };
+    }
+  }
+  // Fall back to the agent's own model
+  model ??= {
+    provider: agentModel.provider,
+    baseUrl: agentModel.baseUrl,
+    apiKey: agentModel.apiKey,
+    model: agentModel.model,
+    timeoutSeconds: agentModel.timeoutSeconds,
+  };
+
+  return {
+    userAgent: global.userAgent ?? DEFAULTS.tools.userAgent,
+    model,
+  };
+}
+
 // --- Validate config ---
 
 export function validateConfig(config: Config): string[] {
@@ -164,7 +236,7 @@ export function validateConfig(config: Config): string[] {
 
   // Check model references
   for (const agent of config.agents) {
-    const modelRef = agent.model ?? config.defaultModel;
+    const modelRef = agent.model;
     if (modelRef && !config.models[modelRef]) {
       errors.push(`agent "${agent.id}" 引用未知 model: ${modelRef}`);
     }

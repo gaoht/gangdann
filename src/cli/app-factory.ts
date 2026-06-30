@@ -6,6 +6,7 @@ import type { Database } from 'sql.js';
 import {
   loadConfig,
   resolveAgent,
+  resolveToolConfig,
   validateConfig,
   type Config,
   type ModelConfig,
@@ -26,7 +27,7 @@ import {
   createMemoryWriteTool,
   createMemoryReindexTool,
 } from '../tools/memory.js';
-import { createWebFetchTool, createWebSearchTool } from '../tools/web.js';
+import { createWebFetchTool, createWebSearchTool, createWebLLMSearchTool } from '../tools/web.js';
 import { createSkillTool } from '../tools/skill.js';
 import type { FeishuAdapter } from '../channels/feishu/adapter.js';
 import { createFeishuDocTools } from '../tools/feishu-docs.js';
@@ -62,9 +63,14 @@ function defaultModelCreator(config: ModelConfig): ChatModel {
 function createAgentTools(
   db: Database,
   agent: ResolvedAgentConfig,
+  config: Config,
 ): ToolDefinition[] {
   const sandbox = new WorkspaceSandbox(agent.workspaceRoot);
   const skillsDir = join(agent.workspaceRoot, 'skills');
+
+  const fetchCfg = resolveToolConfig(config, 'web_fetch', agent.model);
+  const searchCfg = resolveToolConfig(config, 'web_search', agent.model);
+  const llmSearchCfg = resolveToolConfig(config, 'web_llm_search', agent.model);
 
   // System tools: always registered, not affected by allowlist
   const systemTools: ToolDefinition[] = [
@@ -79,8 +85,14 @@ function createAgentTools(
     ...createLocalWorkspaceTools(sandbox),
     createFileEditTool(sandbox),
     createGlobTool(sandbox),
-    createWebFetchTool(),
-    createWebSearchTool(),
+    createWebFetchTool(fetchCfg.userAgent),
+    createWebSearchTool(searchCfg.userAgent),
+    createWebLLMSearchTool({
+      provider: llmSearchCfg.model!.provider,
+      baseUrl: llmSearchCfg.model!.baseUrl,
+      apiKey: llmSearchCfg.model!.apiKey,
+      model: llmSearchCfg.model!.model,
+    }),
   ];
 
   const allowed = new Set(agent.tools);
@@ -106,7 +118,9 @@ export interface CreateRuntimeResult {
  */
 export async function createRuntimeForAgent(
   agent: ResolvedAgentConfig,
+  config: Config,
   deps?: AppFactoryDeps,
+  confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>,
 ): Promise<CreateRuntimeResult> {
   // 1. Workspace
   const workspaceRoot = ensureAgentWorkspace({ agentId: agent.id });
@@ -129,7 +143,7 @@ export async function createRuntimeForAgent(
   const audit = new AuditLog(workspaceRoot);
 
   // 4. Tools
-  const tools = createAgentTools(db, agent);
+  const tools = createAgentTools(db, agent, config);
 
   // 5. Safety evaluator
   const safety = new SafetyEvaluator(agent.tools, agent.approverUserIds);
@@ -161,6 +175,8 @@ export async function createRuntimeForAgent(
     safety,
     toolContext,
     limits,
+    undefined, // inboxes
+    confirmInline,
   );
 
   return { runtime, db, workspaceRoot };
@@ -203,23 +219,32 @@ export function createChatRunner(
     // 3. Resolve agent
     const agent = resolveAgent(config, agentId);
 
-    // 4. Create runtime
-    const { runtime, workspaceRoot } = await createRuntimeForAgent(agent, {
-      openDb: opts?.openDb,
-      createModel: opts?.createModel,
-    });
-
-    // 5. Create local channel
-    const channel = new LocalReplChannel();
-    runtime.attachChannel(channel);
-    await channel.start();
-
-    // 6. Start REPL
+    // 4. Start REPL (readline needed for inline confirmation)
     const rl = createInterface({
       input: process.stdin,
       output: process.stdout,
     });
     rl.setPrompt('> ');
+
+    // 5. Create runtime (with CLI inline confirmation)
+    const confirmInline = async (params: { toolName: string; args: Record<string, unknown> }) => {
+      const argsPreview = JSON.stringify(params.args).slice(0, 200);
+      return new Promise<boolean>((resolve) => {
+        rl.question(`\n🔒 确认执行 ${params.toolName}?\n   参数: ${argsPreview}\n   (y/n): `, (answer) => {
+          resolve(answer.trim().toLowerCase() === 'y');
+        });
+      });
+    };
+
+    const { runtime, workspaceRoot } = await createRuntimeForAgent(agent, config, {
+      openDb: opts?.openDb,
+      createModel: opts?.createModel,
+    }, confirmInline);
+
+    // 6. Create local channel
+    const channel = new LocalReplChannel();
+    runtime.attachChannel(channel);
+    await channel.start();
 
     console.log(`[gangdann] Chatting with agent "${agentId}". Type /exit to quit.\n`);
     rl.prompt();
@@ -263,19 +288,16 @@ export function createChatRunner(
       const injectOpts: any = { agentId, sessionSuffix: lastSessionSuffix };
       await channel.inject(trimmed, injectOpts);
 
-      // 轮询等待 worker 回复（fire-and-forget 不可直接 await）
-      const startTime = Date.now();
-      const timeout = 120_000; // 2 分钟
-      while (Date.now() - startTime < timeout) {
-        await new Promise((r) => setTimeout(r, 200));
-        const texts = channel.getSentTexts();
-        if (texts.length > beforeCount) {
-          const newTexts = texts.slice(beforeCount);
-          for (const t of newTexts) {
-            console.log(`\n🤖 ${t.text}`);
-          }
-          break;
-        }
+      // 等待 worker 回复（通过 sendText 事件通知，不再硬性超时）
+      // 先检查是否有同步返回的文本
+      let texts = channel.getSentTexts();
+      if (texts.length <= beforeCount) {
+        await channel.waitForNextText();
+        texts = channel.getSentTexts();
+      }
+      const newTexts = texts.slice(beforeCount);
+      for (const t of newTexts) {
+        console.log(`\n🤖 ${t.text}`);
       }
 
       processing = false;
@@ -338,7 +360,7 @@ export function createDaemonRunner(
       const feishuBot = agent.feishuBot;
       if (!feishuBot) continue; // narrow type for TS
 
-      const { runtime } = await createRuntimeForAgent(agent, {
+      const { runtime } = await createRuntimeForAgent(agent, config, {
         openDb: opts?.openDb,
         createModel: opts?.createModel,
       });

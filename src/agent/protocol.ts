@@ -23,5 +23,5 @@ export interface TokenUsage {
 }
 
 export type ModelTurnOutput =
-  | { kind: 'message'; content: string; usage?: TokenUsage }
-  | { kind: 'tool_calls'; content?: string; calls: ToolCallRequest[]; usage?: TokenUsage };
+  | { kind: 'message'; content: string; usage?: TokenUsage; reasoning?: string }
+  | { kind: 'tool_calls'; content?: string; calls: ToolCallRequest[]; usage?: TokenUsage; reasoning?: string };

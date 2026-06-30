@@ -10,7 +10,7 @@ data/
 *.db-journal
 
 # IDE
-.idea/
+.idea
 .vscode/
 *.swp
 *.swo

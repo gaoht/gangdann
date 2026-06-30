@@ -61,11 +61,13 @@ export class AgentRuntime {
     private readonly safety: SafetyEvaluator,
     private readonly toolContext: ToolContext,
     private readonly limits: RuntimeLimits = {
-      maxTurnIterations: 10,
+      maxTurnIterations: 15,
       toolTimeoutSeconds: 30,
       confirmationTimeoutMinutes: 5,
     },
     inboxes?: Map<string, SessionInbox>,
+    /** CLI inline confirmation callback. When provided, confirms via prompt instead of DB+Feishu. */
+    private readonly confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>,
   ) {
     this.inboxes = inboxes ?? new Map();
   }
@@ -164,6 +166,12 @@ export class AgentRuntime {
           summary: `Worker crashed: ${err instanceof Error ? err.message : String(err)}`,
         });
         console.error('Worker failed:', err);
+        this.channel?.sendText({
+          agentId: envelope.agentId,
+          sessionId: session.id,
+          text: `Error: Worker crashed — ${err instanceof Error ? err.message : String(err)}`,
+          replyToExternalMessageId: envelope.externalMessageId,
+        });
       });
     } else {
       this.audit.append({
@@ -251,6 +259,7 @@ export class AgentRuntime {
             text,
           });
         },
+        confirmInline: this.confirmInline,
       });
 
       // 6. Dispatch result to channel
