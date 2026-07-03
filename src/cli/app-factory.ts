@@ -34,6 +34,7 @@ import { createFeishuDocTools } from '../tools/feishu-docs.js';
 import { createAgentRunTool } from '../tools/subagents.js';
 import type { ChatModel } from '../model/provider.js';
 import { OpenAICompatibleModel } from '../model/openai-compatible.js';
+import { AnthropicCompatibleModel } from '../model/anthropic-compatible.js';
 import { AgentRuntime } from '../runtime/runtime.js';
 import type { RuntimeLimits } from '../runtime/runtime.js';
 import { LocalReplChannel } from '../runtime/local-channel.js';
@@ -55,6 +56,9 @@ export interface AppFactoryDeps {
 // ── Defaults ───────────────────────────────────────────────────────────
 
 function defaultModelCreator(config: ModelConfig): ChatModel {
+  if (config.provider === 'anthropic-compatible') {
+    return new AnthropicCompatibleModel(config);
+  }
   return new OpenAICompatibleModel(config);
 }
 
