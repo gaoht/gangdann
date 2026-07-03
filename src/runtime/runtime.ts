@@ -245,6 +245,7 @@ export class AgentRuntime {
       const isLocal = this.channel instanceof LocalReplChannel;
       const useStream = isLocal && this.streamEnabled;
       let result: AgentTurnResult;
+      let firstChunk = true;
 
       if (useStream) {
         result = await runAgentTurnStream({
@@ -272,7 +273,9 @@ export class AgentRuntime {
               agentId: envelope.agentId,
               sessionId,
               chunk: delta,
+              startNewMessage: firstChunk,
             });
+            firstChunk = false;
           },
         });
       } else {
