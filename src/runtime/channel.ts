@@ -34,13 +34,12 @@ export interface ChannelPort {
     text: string;
     replyToExternalMessageId?: string;
   }): Promise<void>;
-}
-
-/** Reserved for future streaming replies. Not wired in MVP. */
-export interface StreamingReplyPort {
-  agentId: string;
-  sessionId: string;
-  externalMessageId: string;
-  textChunk: string;
-  final: boolean;
+  /** Streaming text chunk. CLI prints to stdout immediately; Feishu no-ops for now. */
+  sendTextChunk(input: {
+    agentId: string;
+    sessionId: string;
+    chunk: string;
+    /** True on the first chunk of a new model response (prints prefix). */
+    startNewMessage?: boolean;
+  }): Promise<void>;
 }
