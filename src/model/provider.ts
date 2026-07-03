@@ -7,18 +7,27 @@ import type { AgentMessage, ModelTurnOutput } from '../agent/protocol.js';
 export interface ChatModel {
   /**
    * Send a completion request to the model.
-   * MVP: non-streaming only. Returns a single-turn output.
+   * Non-streaming only. Returns a single-turn output.
    */
   complete(input: {
     messages: AgentMessage[];
     tools: unknown[];
     signal?: AbortSignal;
   }): Promise<ModelTurnOutput>;
+
+  /**
+   * Streaming completion. Returns an async iterable of stream events.
+   * Each event is either a text delta, a tool call, or a done signal.
+   */
+  stream(input: {
+    messages: AgentMessage[];
+    tools: unknown[];
+    signal?: AbortSignal;
+  }): AsyncIterable<ModelStreamEvent>;
 }
 
 /**
  * Event types emitted during model streaming.
- * Reserved for future use — not wired in MVP.
  */
 export type ModelStreamEvent =
   | { type: 'text_delta'; delta: string }
