@@ -125,6 +125,7 @@ export async function createRuntimeForAgent(
   config: Config,
   deps?: AppFactoryDeps,
   confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>,
+  streamEnabled?: boolean,
 ): Promise<CreateRuntimeResult> {
   // 1. Workspace
   const workspaceRoot = ensureAgentWorkspace({ agentId: agent.id });
@@ -181,6 +182,7 @@ export async function createRuntimeForAgent(
     limits,
     undefined, // inboxes
     confirmInline,
+    streamEnabled ?? false,
   );
 
   return { runtime, db, workspaceRoot };
@@ -243,7 +245,7 @@ export function createChatRunner(
     const { runtime, workspaceRoot } = await createRuntimeForAgent(agent, config, {
       openDb: opts?.openDb,
       createModel: opts?.createModel,
-    }, confirmInline);
+    }, confirmInline, agent.stream);
 
     // 6. Create local channel
     const channel = new LocalReplChannel();
@@ -283,27 +285,21 @@ export function createChatRunner(
         return;
       }
 
-      // 标记处理中，暂停输入
       processing = true;
       rl.pause();
-      console.log('⏳ 模型处理中...');
 
       const beforeCount = channel.getSentTexts().length;
       const injectOpts: any = { agentId, sessionSuffix: lastSessionSuffix };
       await channel.inject(trimmed, injectOpts);
 
-      // 等待 worker 回复（通过 sendText 事件通知，不再硬性超时）
-      // 先检查是否有同步返回的文本
+      // Wait for the worker to finish (sendText notifies completion)
       let texts = channel.getSentTexts();
       if (texts.length <= beforeCount) {
         await channel.waitForNextText();
-        texts = channel.getSentTexts();
-      }
-      const newTexts = texts.slice(beforeCount);
-      for (const t of newTexts) {
-        console.log(`\n🤖 ${t.text}`);
       }
 
+      // Print trailing newline after streaming output, then prompt
+      console.log('');
       processing = false;
       rl.resume();
       rl.prompt();
