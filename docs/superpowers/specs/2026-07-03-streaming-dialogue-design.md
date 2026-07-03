@@ -2,6 +2,7 @@
 
 **日期**: 2026-07-03
 **范围**: CLI channel 流式输出（飞书 channel 暂不改动）
+**配置**: `limits.stream` 控制开关，默认 `true`
 
 ## 目标
 
@@ -12,6 +13,33 @@
 - **纯增量**：新增 `stream()` / `runAgentTurnStream()` / `sendTextChunk()`，保留所有旧接口不动
 - **飞书不动**：`complete()` 和 `runAgentTurn()` 保持原有行为，飞书 daemon 继续用
 - **所有轮次都流**：中间轮次的 thinking text_delta 和最终答案都逐 token 输出给 CLI
+
+---
+
+## 0. 配置
+
+### `config.json` — `limits.stream`
+
+```jsonc
+{
+  "limits": {
+    "stream": true   // 默认 true，设为 false 关闭流式输出
+  }
+}
+```
+
+### `src/common/config.ts`
+
+- `limitsSchema` 新增 `stream: z.boolean().optional()`
+- `DEFAULTS` 新增 `stream: true`
+- `ResolvedAgentConfig` 新增 `stream: boolean`
+- `resolveAgent()` 传递 `limits.stream ?? DEFAULTS.stream`
+
+### Runtime 消费
+
+`runtime.ts` 中 worker 根据 `this.config.stream` 选择路径：
+- `true` (LocalReplChannel) → `runAgentTurnStream()`
+- `false` 或非 local → `runAgentTurn()`
 
 ---
 
@@ -141,10 +169,12 @@ export interface ChannelPort {
 
 ### `src/runtime/runtime.ts`
 
-worker 中根据 channel 类型选择路径：
+`AgentRuntime` 构造函数新增 `streamEnabled: boolean` 参数。
 
-- **LocalReplChannel** → 调用 `runAgentTurnStream()`，传入 `onToken` → `channel.sendTextChunk()`
-- **FeishuChannel（或非 local）** → 保持 `runAgentTurn()`，原先逻辑不变
+worker 中根据 channel 类型和配置选择路径：
+
+- **LocalReplChannel + streamEnabled=true** → 调用 `runAgentTurnStream()`，传入 `onToken` → `channel.sendTextChunk()`
+- **FeishuChannel 或 streamEnabled=false** → 保持 `runAgentTurn()`，原先逻辑不变
 
 worker 完成后，`channel.sendText()` 通知消息结束。
 
@@ -189,10 +219,11 @@ CLI 输入
 
 | 文件 | 改动 |
 |------|------|
+| `src/common/config.ts` | `limits` 新增 `stream` 字段，`ResolvedAgentConfig` 传递 |
 | `src/model/provider.ts` | `ChatModel` 接口新增 `stream()` 方法 |
 | `src/model/openai-compatible.ts` | 实现 `stream()` |
 | `src/agent/loop.ts` | 新增 `runAgentTurnStream()`，`RunAgentTurnInput` 加 `onToken` |
 | `src/runtime/channel.ts` | `ChannelPort` 加 `sendTextChunk()`，删除 `StreamingReplyPort` |
 | `src/runtime/local-channel.ts` | 实现 `sendTextChunk()` |
-| `src/runtime/runtime.ts` | worker 根据 channel 类型选择 stream/non-stream 路径 |
+| `src/runtime/runtime.ts` | `AgentRuntime` 接收 `streamEnabled`，根据配置选择路径 |
 | `src/cli/app-factory.ts` | 移除 polling，改为事件驱动 |
