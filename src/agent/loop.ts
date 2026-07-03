@@ -63,6 +63,8 @@ export interface RunAgentTurnInput {
   /** CLI inline confirmation callback. Called when a tool requires confirmation
    * and no approvers are configured (LocalReplChannel). Return true to allow. */
   confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>;
+  /** Streaming token callback. Every text_delta from the model fires this. */
+  onToken?: (delta: string) => void;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────
@@ -438,5 +440,285 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   return {
     status: 'failed',
     reason: `Exceeded maximum turn iterations (${limits.maxTurnIterations})`, usage: totalUsage,
+  };
+}
+
+/**
+ * Streaming version of runAgentTurn.
+ *
+ * Same tool-calling loop as runAgentTurn, but uses model.stream() instead of
+ * model.complete(). Every text_delta from every iteration is forwarded to
+ * input.onToken so the CLI can render tokens in real time.
+ *
+ * Tool calls are still accumulated and processed synchronously between
+ * stream iterations — streaming is per-model-call, not end-to-end.
+ */
+export async function runAgentTurnStream(
+  input: RunAgentTurnInput & { onToken: (delta: string) => void },
+): Promise<AgentTurnResult> {
+  const { agentId, sessionId, traceId, model, tools, safety, store, audit, limits, toolContext, onToken } = input;
+
+  const currentMessages: AgentMessage[] = [...input.messages];
+  const modelTools = makeModelTools(tools);
+  const toolTimeoutMs = limits.toolTimeoutSeconds * 1000;
+
+  let iteration = 0;
+  const totalUsage: TokenUsage = { prompt: 0, completion: 0, total: 0, cached: 0 };
+
+  while (iteration < limits.maxTurnIterations) {
+    iteration++;
+
+    writeTrace(audit, input, {
+      eventType: 'turn_summary',
+      summary: `Turn iteration ${iteration}/${limits.maxTurnIterations}`,
+      data: { iteration, messageCount: currentMessages.length, thinking: 'enabled' },
+    });
+
+    // ── Stream from model ──────────────────────────────────
+    const collectedTexts: string[] = [];
+    const collectedCalls: ToolCallRequest[] = [];
+    let firstToken = true;
+
+    try {
+      for await (const event of model.stream({
+        messages: currentMessages,
+        tools: modelTools.length > 0 ? modelTools : [],
+      })) {
+        if (event.type === 'text_delta') {
+          collectedTexts.push(event.delta);
+          onToken(event.delta);
+          firstToken = false;
+        }
+        if (event.type === 'tool_call') {
+          const call = event.call as ToolCallRequest;
+          if (call.name) {
+            collectedCalls.push(call);
+          }
+        }
+        // done — stream ended, nothing to do here
+      }
+    } catch (err: unknown) {
+      if (isModelTimeoutError(err)) {
+        writeTrace(audit, input, {
+          eventType: 'model.timeout',
+          summary: `Model call timed out on iteration ${iteration}`,
+          data: { iteration, timeoutMs: (err as ModelTimeoutError).timeoutMs },
+          level: 'error',
+        });
+        return { status: 'failed', reason: 'Model call timed out', usage: totalUsage };
+      }
+      if (err instanceof ModelCallError) {
+        writeTrace(audit, input, {
+          eventType: 'model.error',
+          summary: `Model call failed: ${err.message}`,
+          data: { iteration, code: err.code, status: err.status },
+          level: 'error',
+        });
+        return { status: 'failed', reason: `Model error: ${err.message}`, usage: totalUsage };
+      }
+      throw err;
+    }
+
+    const outputContent = collectedTexts.join('');
+
+    // ── Plain message: done ─────────────────────────────────
+    if (collectedCalls.length === 0) {
+      store.appendMessage({ agentId, sessionId, role: 'assistant', content: outputContent });
+      writeTrace(audit, input, {
+        eventType: 'turn_complete',
+        summary: `Turn completed in ${iteration} iteration(s)`,
+        data: { iteration, outputKind: 'message' },
+      });
+      return { status: 'completed', text: outputContent, usage: totalUsage };
+    }
+
+    // ── Tool calls: process each ────────────────────────────
+    currentMessages.push({
+      role: 'assistant',
+      content: outputContent || `[tool calls: ${collectedCalls.map((c) => c.name).join(', ')}]`,
+      tool_calls: collectedCalls.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments })),
+    });
+
+    store.appendMessage({
+      agentId,
+      sessionId,
+      role: 'assistant',
+      content: outputContent || `[tool calls: ${collectedCalls.map((c) => c.name).join(', ')}]`,
+    });
+
+    for (const call of collectedCalls) {
+      const tool = findTool(tools, call.name);
+      if (!tool) {
+        const errorText = `Tool "${call.name}" not found in registered tools`;
+        currentMessages.push({
+          role: 'tool',
+          content: errorText,
+          toolCallId: call.id,
+          name: call.name,
+        });
+        writeTrace(audit, input, {
+          eventType: 'tool.not_found',
+          summary: errorText,
+          data: { toolCallId: call.id, toolName: call.name },
+        });
+        writeConv(audit, input, 'tool_call', `🔧 ${call.name}(${JSON.stringify(call.arguments)})`);
+        writeConv(audit, input, 'tool_result', `❌ ${errorText}`);
+        input.sendProgress?.(`\n🔧 ${call.name}: ❌ ${errorText}`);
+        continue;
+      }
+
+      const decision = safety.evaluate(tool);
+      const callSummary = `\n🔧 ${call.name}(${JSON.stringify(call.arguments)})`;
+      writeConv(audit, input, 'tool_call', callSummary.trim());
+      input.sendProgress?.(callSummary);
+
+      if (decision.action === 'confirm') {
+        if (input.confirmInline) {
+          const approved = await input.confirmInline({ toolName: call.name, args: call.arguments as Record<string, unknown> });
+          if (approved) {
+            writeConv(audit, input, 'tool_result', `✅ ${call.name}: confirmed inline`);
+            input.sendProgress?.(`✅ ${call.name}: 已确认`);
+          } else {
+            const denyText = `Tool "${call.name}" rejected by user`;
+            currentMessages.push({
+              role: 'tool',
+              content: denyText,
+              toolCallId: call.id,
+              name: call.name,
+            });
+            writeConv(audit, input, 'tool_result', `🚫 ${call.name}: ${denyText}`);
+            input.sendProgress?.(`🚫 ${call.name}: 已拒绝`);
+            writeTrace(audit, input, {
+              eventType: 'tool.denied',
+              summary: denyText,
+              data: { toolCallId: call.id, toolName: call.name },
+            });
+            continue;
+          }
+        } else {
+          writeConv(audit, input, 'tool_result', `⏳ 等待确认: ${decision.reason}`);
+          input.sendProgress?.(`⏳ ${call.name}: 等待确认`);
+          const expiresAt = new Date(
+            Date.now() + limits.confirmationTimeoutMinutes * 60 * 1000,
+          ).toISOString();
+
+          const params = JSON.stringify(call.arguments);
+          const message = `Confirm execution of tool "${call.name}"?`;
+
+          const conf = store.createConfirmation({
+            agentId,
+            sessionId,
+            toolCallId: call.id,
+            toolName: call.name,
+            parameters: params,
+            message,
+            expiresAt,
+          });
+
+          writeTrace(audit, input, {
+            eventType: 'tool.confirm',
+            summary: `Tool "${call.name}" requires confirmation`,
+            data: { toolCallId: call.id, toolName: call.name, confirmationId: conf.id, preview: decision.reason },
+            level: 'info',
+          });
+
+          return {
+            usage: totalUsage,
+            status: 'waiting_confirmation',
+            confirmationId: conf.id,
+            prompt: decision.preview,
+          };
+        }
+      }
+
+      const result = await executeTool(tool, call.arguments, toolContext, decision, toolTimeoutMs);
+
+      currentMessages.push({
+        role: 'tool',
+        content: result.text,
+        toolCallId: call.id,
+        name: call.name,
+      });
+
+      const icon = result.outcome === 'executed' ? '✅' : result.outcome === 'denied' ? '🚫' : result.outcome === 'timeout' ? '⏰' : '💥';
+      writeConv(audit, input, 'tool_result', `${icon} ${call.name}: ${result.text}`);
+      const traceEventType = `tool.${result.outcome}`;
+      writeTrace(audit, input, {
+        eventType: traceEventType,
+        summary: `Tool "${call.name}" ${result.outcome}`,
+        data: { toolCallId: call.id, toolName: call.name, resultPreview: result.text.slice(0, 200) },
+        level: result.outcome === 'error' ? 'error' : result.outcome === 'timeout' ? 'warn' : 'debug',
+      });
+      input.sendProgress?.(`${icon} ${call.name}: ${result.outcome === 'executed' ? '完成' : result.outcome}`);
+    }
+
+    // ── Wrap-up on last iteration ───────────────────────────
+    if (iteration === limits.maxTurnIterations - 1) {
+      currentMessages.push({
+        role: 'user',
+        content: '<system-reminder>You have reached the maximum number of tool call iterations. Do NOT call any more tools. Summarize what you have found so far and provide a complete answer to the user\'s original question based on the information you already have. If you don\'t have enough data, clearly state what is missing.</system-reminder>',
+      });
+      continue;
+    }
+
+    if (iteration === limits.maxTurnIterations) {
+      try {
+        writeTrace(audit, input, {
+          eventType: 'turn_summary',
+          summary: `Turn iteration ${iteration}/${limits.maxTurnIterations} (final, no tools)`,
+          data: { iteration },
+        });
+        const finalOutput = await model.complete({
+          messages: currentMessages,
+          tools: [],
+        });
+
+        if (finalOutput.usage) {
+          totalUsage.prompt += finalOutput.usage.prompt;
+          totalUsage.completion += finalOutput.usage.completion;
+          totalUsage.total += finalOutput.usage.total;
+          totalUsage.cached = (totalUsage.cached ?? 0) + (finalOutput.usage.cached ?? 0);
+        }
+
+        if (finalOutput.kind === 'message') {
+          store.appendMessage({ agentId, sessionId, role: 'assistant', content: finalOutput.content });
+          writeTrace(audit, input, {
+            eventType: 'turn_complete',
+            summary: `Turn completed in ${iteration} iteration(s) (wrapped up at limit)`,
+            data: { iteration, outputKind: 'message' },
+          });
+          return { status: 'completed', text: finalOutput.content, usage: totalUsage };
+        }
+
+        const fallbackText = finalOutput.content ?? '(No response)';
+        store.appendMessage({ agentId, sessionId, role: 'assistant', content: fallbackText });
+        return { status: 'completed', text: fallbackText, usage: totalUsage };
+      } catch (err: unknown) {
+        writeTrace(audit, input, {
+          eventType: 'turn_complete',
+          summary: `Last-iteration model call failed after max iterations`,
+          data: { iteration },
+          level: 'error',
+        });
+        return {
+          status: 'failed',
+          reason: `Exceeded maximum turn iterations (${limits.maxTurnIterations}) — final call failed`,
+          usage: totalUsage,
+        };
+      }
+    }
+  }
+
+  writeTrace(audit, input, {
+    eventType: 'max_iterations_exceeded',
+    summary: `Exceeded maximum turn iterations (${limits.maxTurnIterations})`,
+    data: { maxTurnIterations: limits.maxTurnIterations, iterations: iteration },
+    level: 'warn',
+  });
+
+  return {
+    status: 'failed',
+    reason: `Exceeded maximum turn iterations (${limits.maxTurnIterations})`,
+    usage: totalUsage,
   };
 }
