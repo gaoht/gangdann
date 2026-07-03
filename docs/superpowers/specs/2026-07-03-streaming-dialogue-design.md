@@ -45,7 +45,7 @@
 
 ## 1. Model 层
 
-### `src/model/provider.ts`
+### 1.1 `src/model/provider.ts`
 
 `ChatModel` 接口新增 `stream()` 方法：
 
@@ -76,16 +76,62 @@ export type ModelStreamEvent =
   | { type: 'done' };
 ```
 
-### `src/model/openai-compatible.ts`
+### 1.2 `src/model/openai-compatible.ts`
 
-实现 `stream()`：调用 OpenAI API 时传 `stream: true`，利用 `for await (const chunk of stream)` 迭代 SSE，每个 chunk 解析 delta：
-
-- 纯文本内容 → 逐 chunk 发出 `text_delta`
-- tool_calls delta → 累积，在流结束后统一发出 `tool_call`
-- 流结束 → 发出 `done`
+实现 `stream()`：
+- 调用 OpenAI API 传 `stream: true`，用 `for await (const chunk of stream)` 迭代
+- 每个 chunk 解析 delta：`content` → `text_delta`；`tool_calls` → 累积后发 `tool_call`；流结束 → `done`
 - 复用现有的 abort/timeout 逻辑
+- `complete()` 完全不动
 
-`complete()` 方法完全不动。
+### 1.3 `src/model/anthropic-compatible.ts`（新增文件）
+
+**为什么需要**: 当前 `provider` 字段从未被使用，所有 model 配置无论 `provider: "openai-compatible"` 还是 `provider: "anthropic-compatible"` 都走 `OpenAICompatibleModel`。但 Anthropic SSE 格式和 OpenAI 完全不同，需要独立 adapter。
+
+**Anthropic Messages API SSE 格式**:
+
+```
+event: message_start
+data: {"type":"message_start","message":{"id":"...","usage":{...}}}
+
+event: content_block_start
+data: {"type":"content_block_start","content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop"}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"..."},"usage":{...}}
+
+event: message_stop
+data: {"type":"message_stop"}
+```
+
+`AnthropicCompatibleModel` 实现 `ChatModel`：
+
+- `complete()` — 调用 `/v1/messages`，非流式，返回 `ModelTurnOutput`
+- `stream()` — 调用 `/v1/messages` 带 `stream: true`，手动解析 SSE（不用 OpenAI SDK，用 `fetch` + 逐行解析）
+  - `content_block_delta.text_delta` → `text_delta`
+  - `content_block_start.tool_use` → 累积 args 后在 `content_block_stop` 发出 `tool_call`
+  - `message_stop` → `done`
+  - 复用 abort/timeout 逻辑
+- thinking 块（`content_block_delta.thinking_delta`）→ 也发 `text_delta`，让用户看到思考过程
+
+### 1.4 Model 工厂 (`app-factory.ts`)
+
+`defaultModelCreator` 根据 `config.provider` 选择 adapter：
+
+```typescript
+function defaultModelCreator(config: ModelConfig): ChatModel {
+  if (config.provider === 'anthropic-compatible') {
+    return new AnthropicCompatibleModel(config);
+  }
+  return new OpenAICompatibleModel(config);
+}
+```
 
 ---
 
@@ -222,8 +268,10 @@ CLI 输入
 | `src/common/config.ts` | `limits` 新增 `stream` 字段，`ResolvedAgentConfig` 传递 |
 | `src/model/provider.ts` | `ChatModel` 接口新增 `stream()` 方法 |
 | `src/model/openai-compatible.ts` | 实现 `stream()` |
+| `src/model/anthropic-compatible.ts` | **新增** Anthropic Messages API adapter，含 `complete()` + `stream()` |
+| `src/model/anthropic-compatible.ts` | **新增** Anthropic Messages API adapter，含 `complete()` + `stream()` |
+| `src/cli/app-factory.ts` | `defaultModelCreator` 根据 `provider` 路由 adapter；CLI 移除 polling 改为事件驱动 |
 | `src/agent/loop.ts` | 新增 `runAgentTurnStream()`，`RunAgentTurnInput` 加 `onToken` |
 | `src/runtime/channel.ts` | `ChannelPort` 加 `sendTextChunk()`，删除 `StreamingReplyPort` |
 | `src/runtime/local-channel.ts` | 实现 `sendTextChunk()` |
 | `src/runtime/runtime.ts` | `AgentRuntime` 接收 `streamEnabled`，根据配置选择路径 |
-| `src/cli/app-factory.ts` | 移除 polling，改为事件驱动 |
