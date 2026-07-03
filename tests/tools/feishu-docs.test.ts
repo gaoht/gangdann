@@ -36,6 +36,7 @@ function makeAgentConfig(overrides: Partial<ResolvedAgentConfig> = {}): Resolved
     maxTurnIterations: 20,
     maxChildAgentConcurrency: 2,
     toolTimeoutSeconds: 60,
+    stream: true,
     ...overrides,
   };
 }

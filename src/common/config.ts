@@ -47,6 +47,7 @@ const limitsSchema = z.object({
   maxWorkerConcurrency: z.number().optional(),
   maxChildAgentConcurrency: z.number().optional(),
   toolTimeoutSeconds: z.number().optional(),
+  stream: z.boolean().optional(),
 });
 
 const toolConfigSchema = z.object({
@@ -92,6 +93,7 @@ export interface ResolvedAgentConfig {
   maxTurnIterations: number;
   maxChildAgentConcurrency: number;
   toolTimeoutSeconds: number;
+  stream: boolean;
 }
 
 // --- Defaults ---
@@ -103,6 +105,7 @@ const DEFAULTS = {
   maxWorkerConcurrency: 4,
   maxChildAgentConcurrency: 2,
   toolTimeoutSeconds: 60,
+  stream: true,
   tools: {
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -156,6 +159,7 @@ export function resolveAgent(config: Config, agentId: string): ResolvedAgentConf
     maxTurnIterations: limits.maxTurnIterations ?? DEFAULTS.maxTurnIterations,
     maxChildAgentConcurrency: limits.maxChildAgentConcurrency ?? DEFAULTS.maxChildAgentConcurrency,
     toolTimeoutSeconds: limits.toolTimeoutSeconds ?? DEFAULTS.toolTimeoutSeconds,
+    stream: limits.stream ?? DEFAULTS.stream,
   };
 }
 
