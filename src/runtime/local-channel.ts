@@ -161,6 +161,21 @@ export class LocalReplChannel implements ChannelPort {
     process.stdout.write(`\r\x1b[K${shorten(input.text)}\n`);
   }
 
+  async sendTextChunk(input: {
+    agentId: string;
+    sessionId: string;
+    chunk: string;
+    startNewMessage?: boolean;
+  }): Promise<void> {
+    if (!this.started) {
+      throw new Error("Channel not started. Call start() before sendTextChunk().");
+    }
+    if (input.startNewMessage) {
+      process.stdout.write('\n🤖 ');
+    }
+    process.stdout.write(input.chunk);
+  }
+
   getSentTexts(): ReadonlyArray<SentText> {
     return this.sentTexts;
   }
