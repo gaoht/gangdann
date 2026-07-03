@@ -31,6 +31,11 @@ class FakeModel implements ChatModel {
   private _modelCompletedResolve: (() => void) | null = null;
   private _modelCompletedPromise: Promise<void> | null = null;
 
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async *stream(): AsyncIterable<import('../../src/model/provider.js').ModelStreamEvent> {
+    // Not used in runtime tests — return empty
+  }
+
   setResponse(r: ModelTurnOutput): void {
     this.response = r;
   }
@@ -83,6 +88,7 @@ class FakeChannel implements ChannelPort {
   private handler: ((msg: InboundEnvelope) => Promise<void>) | null = null;
   sentTexts: Array<{ agentId: string; sessionId: string; text: string; replyToExternalMessageId?: string }> = [];
   sentConfirmations: Array<{ agentId: string; sessionId: string; text: string; replyToExternalMessageId?: string }> = [];
+  sentTextChunks: Array<{ agentId: string; sessionId: string; chunk: string; startNewMessage?: boolean }> = [];
 
   async start(): Promise<void> {}
   async stop(): Promise<void> {}
@@ -116,6 +122,15 @@ class FakeChannel implements ChannelPort {
   }): Promise<void> {
     // Progress is intentionally NOT tracked in sentTexts to avoid
     // interfering with polling-based tests.
+  }
+
+  async sendTextChunk(input: {
+    agentId: string;
+    sessionId: string;
+    chunk: string;
+    startNewMessage?: boolean;
+  }): Promise<void> {
+    this.sentTextChunks.push(input);
   }
 
   async inject(envelope: InboundEnvelope): Promise<void> {

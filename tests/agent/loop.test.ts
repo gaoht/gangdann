@@ -118,6 +118,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         kind: 'message',
         content: 'Hello, how can I help?',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator([], []);
@@ -180,7 +181,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         content: 'The file contains: Hello World',
       });
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
 
     const safety = new SafetyEvaluator(['test.read'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
@@ -240,7 +241,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         content: 'I cannot write that file because the tool was denied.',
       });
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
 
     // test.write is in the allowlist but has no approvers → rule 4: deny
     const safety = new SafetyEvaluator(['test.write'], []);
@@ -289,7 +290,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
       calls: [{ id: 'tc_003', name: 'test.write', arguments: { path: '/etc/config' } }],
     } as ModelTurnOutput);
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
 
     // test.write is in allowlist, has approver → rule 3: confirm
     const safety = new SafetyEvaluator(['test.write'], ['user-approver-1']);
@@ -343,7 +344,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
       calls: [{ id: 'tc_loop', name: 'test.read', arguments: {} }],
     } as ModelTurnOutput);
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator(['test.read'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
     const audit = new AuditLog(auditDir);
@@ -382,7 +383,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
       new ModelTimeoutError('Model timed out', 30000),
     );
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator([], []);
 
     const result = await runAgentTurn(
@@ -421,7 +422,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
       new ModelCallError('API rate limit exceeded', { status: 429, code: 'rate_limit_exceeded' }),
     );
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator([], []);
 
     const result = await runAgentTurn(
@@ -478,7 +479,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         content: 'The tool timed out. Let me try another approach.',
       });
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator(['test.slow'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
     const audit = new AuditLog(auditDir);
@@ -538,7 +539,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         content: 'The tool failed with permission denied.',
       });
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator(['test.error'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
     const audit = new AuditLog(auditDir);
@@ -591,7 +592,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
         content: 'All done.',
       });
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator(['test.read'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
     const audit = new AuditLog(auditDir);
@@ -649,6 +650,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
           kind: 'message', content: 'done',
           usage: { prompt: 80, completion: 10, total: 90 },
         } satisfies ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     // Spy on the model to capture message order
@@ -690,6 +692,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
           kind: 'message', content: 'final',
           usage: { prompt: 200, completion: 30, total: 230 },
         } satisfies ModelTurnOutput),
+      stream: vi.fn(),
     };
     const safety = new SafetyEvaluator(['safe_tool'], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
@@ -711,7 +714,7 @@ describe('runAgentTurn (agent tool-calling loop)', () => {
 
     const complete = vi.fn().mockRejectedValue(new Error('Unexpected crash'));
 
-    const model: ChatModel = { complete };
+    const model: ChatModel = { complete, stream: vi.fn() };
     const safety = new SafetyEvaluator([], []);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-loop-'));
     const audit = new AuditLog(auditDir);

@@ -33,6 +33,11 @@ class FakeModel implements ChatModel {
   async complete(): Promise<ModelTurnOutput> {
     return this.response;
   }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async *stream(): AsyncIterable<import('../../src/model/provider.js').ModelStreamEvent> {
+    // Not used in CLI tests
+  }
 }
 
 // ── Fake Feishu adapter ───────────────────────────────────────────────

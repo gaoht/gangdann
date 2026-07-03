@@ -152,4 +152,13 @@ export class FeishuChannel implements ChannelPort {
       replyToMessageId: input.replyToExternalMessageId,
     });
   }
+
+  async sendTextChunk(_input: {
+    agentId: string;
+    sessionId: string;
+    chunk: string;
+    startNewMessage?: boolean;
+  }): Promise<void> {
+    // Streaming not yet implemented for Feishu
+  }
 }

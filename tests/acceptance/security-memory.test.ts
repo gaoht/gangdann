@@ -71,6 +71,11 @@ class FakeModelForSecurity implements ChatModel {
   async complete(): Promise<ModelTurnOutput> {
     return this.responses.shift() ?? { kind: 'message', content: 'fallback' };
   }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async *stream(): AsyncIterable<import('../../src/model/provider.js').ModelStreamEvent> {
+    // Not used in security tests
+  }
 }
 
 // ── Tool factories ─────────────────────────────────────────────────

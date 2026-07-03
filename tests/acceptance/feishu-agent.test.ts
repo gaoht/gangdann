@@ -85,6 +85,11 @@ class AgentFakeModel implements ChatModel {
     this.completions.push({ messages: input.messages, tools: input.tools });
     return this.response;
   }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async *stream(): AsyncIterable<import('../../src/model/provider.js').ModelStreamEvent> {
+    // Not used in feishu agent tests
+  }
 }
 
 // ── Event builders ─────────────────────────────────────────────────

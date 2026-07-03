@@ -67,6 +67,11 @@ class FakeChatModel implements ChatModel {
     this._callCount++;
     return r;
   }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async *stream(): AsyncIterable<import('../../src/model/provider.js').ModelStreamEvent> {
+    // Not used in local agent tests
+  }
 }
 
 // ── Test helpers ──────────────────────────────────────────────────

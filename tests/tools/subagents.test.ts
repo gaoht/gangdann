@@ -90,7 +90,7 @@ describe('createAgentRunTool', () => {
     const store = createInMemoryStore(db);
     const auditDir = mkdtempSync(join(tmpdir(), 'gangdann-sub-'));
     const audit = new AuditLog(auditDir);
-    const model = { complete: vi.fn() } as ChatModel;
+    const model = { complete: vi.fn(), stream: vi.fn() } as ChatModel;
     const safety = new SafetyEvaluator([], []);
     const readTool = makeReadTool();
 
@@ -146,6 +146,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'Hello',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(
@@ -204,6 +205,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'Hello',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(
@@ -256,6 +258,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
@@ -312,6 +315,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
@@ -373,6 +377,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
@@ -430,6 +435,7 @@ describe('createAgentRunTool', () => {
         kind: 'message' as const,
         content: 'Sub-agent says hello',
       }),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
@@ -497,6 +503,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'agent_run'], []);
@@ -544,6 +551,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     const safety = new SafetyEvaluator(['fs.read', 'fs.write', 'agent_run'], []);
@@ -597,6 +605,7 @@ describe('createAgentRunTool', () => {
         kind: 'message',
         content: 'OK',
       } as ModelTurnOutput),
+      stream: vi.fn(),
     };
 
     // Parent safety: write tool has approver → confirm
