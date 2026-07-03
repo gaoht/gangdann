@@ -5,7 +5,7 @@ import type { InboundEnvelope, ChannelPort } from './channel.js';
 import { resolveSessionForInbound } from './sessions.js';
 import { SessionInbox } from './inbox.js';
 import { WorkerLocks, type WorkerHandle } from './worker-locks.js';
-import { runAgentTurn, type StateStore } from '../agent/loop.js';
+import { runAgentTurn, runAgentTurnStream, type AgentTurnResult, type StateStore } from '../agent/loop.js';
 import { appendMessage, listMessages, createConfirmation } from '../common/database.js';
 import type { AuditLog } from '../common/audit.js';
 import { buildSystemPrompt } from '../agent/prompt.js';
@@ -13,6 +13,7 @@ import type { AgentMessage } from '../agent/protocol.js';
 import type { ChatModel } from '../model/provider.js';
 import type { ToolDefinition, ToolContext } from '../tools/tools.js';
 import type { SafetyEvaluator } from '../tools/safety.js';
+import { LocalReplChannel } from './local-channel.js';
 
 // ── RuntimeLimits ─────────────────────────────────────────────────
 
@@ -68,6 +69,7 @@ export class AgentRuntime {
     inboxes?: Map<string, SessionInbox>,
     /** CLI inline confirmation callback. When provided, confirms via prompt instead of DB+Feishu. */
     private readonly confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>,
+    private readonly streamEnabled: boolean = false,
   ) {
     this.inboxes = inboxes ?? new Map();
   }
@@ -239,28 +241,63 @@ export class AgentRuntime {
       // 4. Generate a trace identifier for this turn
       const traceId = randomUUID();
 
-      // 5. Run the agent turn
-      const result = await runAgentTurn({
-        agentId: envelope.agentId,
-        sessionId,
-        traceId,
-        messages,
-        model: this.model,
-        tools: this.tools,
-        safety: this.safety,
-        store,
-        audit: this.audit,
-        limits: this.limits,
-        toolContext: this.toolContext,
-        sendProgress: (text) => {
-          this.channel?.sendProgress?.({
-            agentId: envelope.agentId,
-            sessionId,
-            text,
-          });
-        },
-        confirmInline: this.confirmInline,
-      });
+      // 5. Run the agent turn — streaming for local, non-streaming for Feishu
+      const isLocal = this.channel instanceof LocalReplChannel;
+      const useStream = isLocal && this.streamEnabled;
+      let result: AgentTurnResult;
+
+      if (useStream) {
+        result = await runAgentTurnStream({
+          agentId: envelope.agentId,
+          sessionId,
+          traceId,
+          messages,
+          model: this.model,
+          tools: this.tools,
+          safety: this.safety,
+          store,
+          audit: this.audit,
+          limits: this.limits,
+          toolContext: this.toolContext,
+          sendProgress: (text) => {
+            this.channel?.sendProgress?.({
+              agentId: envelope.agentId,
+              sessionId,
+              text,
+            });
+          },
+          confirmInline: this.confirmInline,
+          onToken: (delta) => {
+            this.channel?.sendTextChunk?.({
+              agentId: envelope.agentId,
+              sessionId,
+              chunk: delta,
+            });
+          },
+        });
+      } else {
+        result = await runAgentTurn({
+          agentId: envelope.agentId,
+          sessionId,
+          traceId,
+          messages,
+          model: this.model,
+          tools: this.tools,
+          safety: this.safety,
+          store,
+          audit: this.audit,
+          limits: this.limits,
+          toolContext: this.toolContext,
+          sendProgress: (text) => {
+            this.channel?.sendProgress?.({
+              agentId: envelope.agentId,
+              sessionId,
+              text,
+            });
+          },
+          confirmInline: this.confirmInline,
+        });
+      }
 
       // 6. Dispatch result to channel
       if (!this.channel) return;
