@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import type { AgentMessage, ToolCallRequest, ModelTurnOutput } from '../agent/protocol.js';
 import type { ChatModel } from './provider.js';
-import { ModelCallError, ModelTimeoutError } from './provider.js';
+import { ModelCallError, ModelTimeoutError, type ModelStreamEvent } from './provider.js';
 
 /**
  * Minimal config needed to initialise an OpenAI-compatible model adapter.
@@ -135,6 +135,128 @@ export class OpenAICompatibleModel implements ChatModel {
       const rawMessage = String(anyErr['message'] ?? '');
       const safeMessage = rawMessage.replace(/sk-[a-zA-Z0-9_-]+/g, '***');
 
+      throw new ModelCallError(safeMessage || '模型调用失败', {
+        status: typeof anyErr['status'] === 'number' ? (anyErr['status'] as number) : undefined,
+        code: typeof anyErr['code'] === 'string' ? (anyErr['code'] as string) : undefined,
+      });
+    }
+  }
+
+  async *stream(input: {
+    messages: AgentMessage[];
+    tools: unknown[];
+    signal?: AbortSignal;
+  }): AsyncIterable<ModelStreamEvent> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      this.timeoutSeconds * 1000,
+    );
+
+    if (input.signal) {
+      if (input.signal.aborted) {
+        clearTimeout(timeoutId);
+        throw input.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+      }
+      input.signal.addEventListener(
+        'abort',
+        () => controller.abort(),
+        { once: true },
+      );
+    }
+
+    try {
+      const stream = await this.client.chat.completions.create(
+        {
+          model: this.model,
+          messages: input.messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            ...(m.name ? { name: m.name } : {}),
+            ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
+            ...(m.tool_calls ? {
+              tool_calls: m.tool_calls.map((tc) => ({
+                id: tc.id,
+                type: 'function' as const,
+                function: {
+                  name: tc.name,
+                  arguments: typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify(tc.arguments),
+                },
+              })),
+            } : {}),
+          })) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+          ...(input.tools.length > 0 ? { tools: input.tools as OpenAI.Chat.Completions.ChatCompletionTool[] } : {}),
+          stream: true,
+          stream_options: { include_usage: true },
+          extra_body: {
+            thinking: { type: 'enabled' },
+          },
+        },
+        { signal: controller.signal },
+      );
+
+      // Accumulate tool call fragments by index
+      const toolCallAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
+
+      for await (const chunk of stream) {
+        const delta = chunk.choices?.[0]?.delta;
+        if (!delta) continue;
+
+        // Text delta
+        if (delta.content) {
+          yield { type: 'text_delta', delta: delta.content };
+        }
+
+        // Tool call deltas — accumulate by index
+        if (delta.tool_calls) {
+          for (const tcDelta of delta.tool_calls) {
+            const idx = tcDelta.index;
+            let acc = toolCallAcc.get(idx);
+            if (!acc) {
+              acc = { id: '', name: '', arguments: '' };
+              toolCallAcc.set(idx, acc);
+            }
+            if (tcDelta.id) acc.id = tcDelta.id;
+            if (tcDelta.function?.name) acc.name += tcDelta.function.name;
+            if (tcDelta.function?.arguments) acc.arguments += tcDelta.function.arguments;
+          }
+        }
+      }
+
+      // Emit accumulated tool calls
+      for (const [_idx, acc] of toolCallAcc) {
+        if (acc.name) {
+          let parsedArgs: Record<string, unknown> = {};
+          try { parsedArgs = JSON.parse(acc.arguments); } catch { /* keep empty */ }
+          yield {
+            type: 'tool_call',
+            call: { id: acc.id, name: acc.name, arguments: parsedArgs },
+          };
+        }
+      }
+
+      yield { type: 'done' };
+    } catch (err: unknown) {
+      clearTimeout(timeoutId);
+
+      if (controller.signal.aborted && !input.signal?.aborted) {
+        throw new ModelTimeoutError(
+          `模型调用超时 (${this.timeoutSeconds}s)`,
+          this.timeoutSeconds,
+        );
+      }
+
+      if (err instanceof ModelCallError || err instanceof ModelTimeoutError) {
+        throw err;
+      }
+
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+
+      const anyErr = err as Record<string, unknown>;
+      const rawMessage = String(anyErr['message'] ?? '');
+      const safeMessage = rawMessage.replace(/sk-[a-zA-Z0-9_-]+/g, '***');
       throw new ModelCallError(safeMessage || '模型调用失败', {
         status: typeof anyErr['status'] === 'number' ? (anyErr['status'] as number) : undefined,
         code: typeof anyErr['code'] === 'string' ? (anyErr['code'] as string) : undefined,
