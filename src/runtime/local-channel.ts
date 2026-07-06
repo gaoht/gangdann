@@ -114,7 +114,7 @@ export class LocalReplChannel implements ChannelPort {
     }
     // If no chunks were streamed, display full text here (non-streaming path)
     if (!this._chunked) {
-      process.stdout.write(`\n🤖 ${input.text}`);
+      process.stdout.write(`\n💬 ${input.text}`);
     }
     // Ensure ANSI attributes are reset after streaming (thinking may leave dim/italic on)
     if (this._prevKind === 'thinking') {
@@ -170,16 +170,21 @@ export class LocalReplChannel implements ChannelPort {
       throw new Error("Channel not started. Call start() before sendTextChunk().");
     }
     if (input.startNewMessage) {
-      process.stdout.write('\n🤖 ');
+      process.stdout.write('\n💬 ');
       this._prevKind = undefined;
     }
     this._chunked = true;
 
     const curKind = input.kind ?? 'content';
     if (curKind !== this._prevKind) {
-      if (this._prevKind === 'content') process.stdout.write('\n');
-      if (curKind === 'thinking') process.stdout.write('\x1b[2;3m');  // dim+italic
-      if (this._prevKind === 'thinking') process.stdout.write('\x1b[0m\n');
+      if (curKind === 'thinking') {
+        // Transition to thinking: header + dim+italic
+        if (this._prevKind !== undefined) process.stdout.write('\n');
+        process.stdout.write('🧠 \x1b[2;3m');
+      } else if (this._prevKind === 'thinking') {
+        // Transition from thinking: reset, newline + content header
+        process.stdout.write('\x1b[0m\n💬 ');
+      }
       this._prevKind = curKind;
     }
 
