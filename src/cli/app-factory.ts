@@ -292,22 +292,11 @@ export function createChatRunner(
       const injectOpts: any = { agentId, sessionSuffix: lastSessionSuffix };
       await channel.inject(trimmed, injectOpts);
 
-      // Wait for the worker to finish (sendText notifies completion)
-      let texts = channel.getSentTexts();
-      if (texts.length <= beforeCount) {
+      // Wait for the worker to finish
+      if (channel.getSentTexts().length <= beforeCount) {
         await channel.waitForNextText();
       }
 
-      if (!agent.stream) {
-        // Non-streaming: text was delivered via sendText → sentTexts → print here
-        texts = channel.getSentTexts();
-        const newTexts = texts.slice(beforeCount);
-        for (const t of newTexts) {
-          console.log(`\n🤖 ${t.text}`);
-        }
-      }
-
-      // Print trailing newline after streaming output, then prompt
       console.log('');
       processing = false;
       rl.resume();
