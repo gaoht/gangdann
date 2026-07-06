@@ -203,9 +203,12 @@ export class OpenAICompatibleModel implements ChatModel {
         const delta = chunk.choices?.[0]?.delta;
         if (!delta) continue;
 
-        // Text delta
+        // Text delta (including thinking/reasoning)
         if (delta.content) {
           yield { type: 'text_delta', delta: delta.content };
+        }
+        if ((delta as any).reasoning_content) {
+          yield { type: 'text_delta', delta: (delta as any).reasoning_content };
         }
 
         // Tool call deltas — accumulate by index
