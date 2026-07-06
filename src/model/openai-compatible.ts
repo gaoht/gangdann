@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import type { AgentMessage, ToolCallRequest, ModelTurnOutput } from '../agent/protocol.js';
+import type { AgentMessage, ToolCallRequest, ModelTurnOutput, TokenUsage } from '../agent/protocol.js';
 import type { ChatModel } from './provider.js';
 import { ModelCallError, ModelTimeoutError, type ModelStreamEvent } from './provider.js';
 
@@ -197,6 +197,7 @@ export class OpenAICompatibleModel implements ChatModel {
 
       // Accumulate tool call fragments by index
       const toolCallAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
+      let streamUsage: TokenUsage | undefined;
 
       for await (const chunk of stream) {
         const delta = chunk.choices?.[0]?.delta;
@@ -221,6 +222,15 @@ export class OpenAICompatibleModel implements ChatModel {
             if (tcDelta.function?.arguments) acc.arguments += tcDelta.function.arguments;
           }
         }
+
+        // Capture usage from the last chunk (stream_options: { include_usage: true })
+        if (chunk.usage) {
+          streamUsage = {
+            prompt: chunk.usage.prompt_tokens,
+            completion: chunk.usage.completion_tokens,
+            total: chunk.usage.total_tokens,
+          };
+        }
       }
 
       // Emit accumulated tool calls
@@ -235,7 +245,7 @@ export class OpenAICompatibleModel implements ChatModel {
         }
       }
 
-      yield { type: 'done' };
+      yield { type: 'done', usage: streamUsage };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
 

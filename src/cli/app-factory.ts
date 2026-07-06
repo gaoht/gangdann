@@ -298,11 +298,13 @@ export function createChatRunner(
         await channel.waitForNextText();
       }
 
-      // Print any new sentTexts (non-streaming path outputs via sendText)
-      texts = channel.getSentTexts();
-      const newTexts = texts.slice(beforeCount);
-      for (const t of newTexts) {
-        console.log(`\n🤖 ${t.text}`);
+      if (!agent.stream) {
+        // Non-streaming: text was delivered via sendText → sentTexts → print here
+        texts = channel.getSentTexts();
+        const newTexts = texts.slice(beforeCount);
+        for (const t of newTexts) {
+          console.log(`\n🤖 ${t.text}`);
+        }
       }
 
       // Print trailing newline after streaming output, then prompt

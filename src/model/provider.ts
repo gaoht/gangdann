@@ -1,4 +1,4 @@
-import type { AgentMessage, ModelTurnOutput } from '../agent/protocol.js';
+import type { AgentMessage, ModelTurnOutput, TokenUsage } from '../agent/protocol.js';
 
 /**
  * Core model adapter interface.
@@ -32,7 +32,7 @@ export interface ChatModel {
 export type ModelStreamEvent =
   | { type: 'text_delta'; delta: string }
   | { type: 'tool_call'; call: unknown }
-  | { type: 'done' };
+  | { type: 'done'; usage?: TokenUsage };
 
 /**
  * Normalised error for model call failures (HTTP errors, schema errors, etc.).

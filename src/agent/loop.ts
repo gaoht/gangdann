@@ -477,7 +477,7 @@ export async function runAgentTurnStream(
     // ── Stream from model ──────────────────────────────────
     const collectedTexts: string[] = [];
     const collectedCalls: ToolCallRequest[] = [];
-    let firstToken = true;
+    let streamUsage: TokenUsage | undefined;
 
     try {
       for await (const event of model.stream({
@@ -487,7 +487,6 @@ export async function runAgentTurnStream(
         if (event.type === 'text_delta') {
           collectedTexts.push(event.delta);
           onToken(event.delta);
-          firstToken = false;
         }
         if (event.type === 'tool_call') {
           const call = event.call as ToolCallRequest;
@@ -495,7 +494,9 @@ export async function runAgentTurnStream(
             collectedCalls.push(call);
           }
         }
-        // done — stream ended, nothing to do here
+        if (event.type === 'done') {
+          streamUsage = event.usage;
+        }
       }
     } catch (err: unknown) {
       if (isModelTimeoutError(err)) {
@@ -517,6 +518,13 @@ export async function runAgentTurnStream(
         return { status: 'failed', reason: `Model error: ${err.message}`, usage: totalUsage };
       }
       throw err;
+    }
+
+    if (streamUsage) {
+      totalUsage.prompt += streamUsage.prompt;
+      totalUsage.completion += streamUsage.completion;
+      totalUsage.total += streamUsage.total;
+      totalUsage.cached = (totalUsage.cached ?? 0) + (streamUsage.cached ?? 0);
     }
 
     const outputContent = collectedTexts.join('');

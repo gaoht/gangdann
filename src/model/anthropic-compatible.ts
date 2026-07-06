@@ -308,6 +308,7 @@ export class AnthropicCompatibleModel implements ChatModel {
       const toolAccum: Map<number, { id: string; name: string; inputJson: string }> = new Map();
       let currentBlockIndex = -1;
       let currentBlockType = '';
+      let streamUsage: TokenUsage | undefined;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -363,6 +364,18 @@ export class AnthropicCompatibleModel implements ChatModel {
               currentBlockType = '';
               break;
 
+            case 'message_delta': {
+              const msgDelta = event as { usage?: { input_tokens?: number; output_tokens?: number } };
+              if (msgDelta.usage) {
+                streamUsage = {
+                  prompt: msgDelta.usage.input_tokens ?? 0,
+                  completion: msgDelta.usage.output_tokens ?? 0,
+                  total: (msgDelta.usage.input_tokens ?? 0) + (msgDelta.usage.output_tokens ?? 0),
+                };
+              }
+              break;
+            }
+
             case 'message_stop':
               // Stream ended — emit accumulated tool calls
               for (const [_idx, acc] of toolAccum) {
@@ -375,7 +388,7 @@ export class AnthropicCompatibleModel implements ChatModel {
                   };
                 }
               }
-              yield { type: 'done' };
+              yield { type: 'done', usage: streamUsage };
               return;
           }
         }
