@@ -208,7 +208,7 @@ export class OpenAICompatibleModel implements ChatModel {
           yield { type: 'text_delta', delta: delta.content };
         }
         if ((delta as any).reasoning_content) {
-          yield { type: 'text_delta', delta: (delta as any).reasoning_content };
+          yield { type: 'text_delta', delta: (delta as any).reasoning_content, kind: 'thinking' };
         }
 
         // Tool call deltas — accumulate by index

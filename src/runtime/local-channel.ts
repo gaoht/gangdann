@@ -158,6 +158,7 @@ export class LocalReplChannel implements ChannelPort {
     sessionId: string;
     chunk: string;
     startNewMessage?: boolean;
+    kind?: 'thinking';
   }): Promise<void> {
     if (!this.started) {
       throw new Error("Channel not started. Call start() before sendTextChunk().");
@@ -166,7 +167,12 @@ export class LocalReplChannel implements ChannelPort {
       process.stdout.write('\n🤖 ');
     }
     this._chunked = true;
-    process.stdout.write(input.chunk);
+    if (input.kind === 'thinking') {
+      // ANSI dim + italic for thinking/reasoning, reset after each chunk
+      process.stdout.write(`\x1b[2;3m${input.chunk}\x1b[0m`);
+    } else {
+      process.stdout.write(input.chunk);
+    }
   }
 
   getSentTexts(): ReadonlyArray<SentText> {

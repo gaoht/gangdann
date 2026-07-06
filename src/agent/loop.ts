@@ -64,7 +64,7 @@ export interface RunAgentTurnInput {
    * and no approvers are configured (LocalReplChannel). Return true to allow. */
   confirmInline?: (params: { toolName: string; args: Record<string, unknown> }) => Promise<boolean>;
   /** Streaming token callback. Every text_delta from the model fires this. */
-  onToken?: (delta: string) => void;
+  onToken?: (delta: string, kind?: 'thinking') => void;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────
@@ -454,7 +454,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
  * stream iterations — streaming is per-model-call, not end-to-end.
  */
 export async function runAgentTurnStream(
-  input: RunAgentTurnInput & { onToken: (delta: string) => void },
+  input: RunAgentTurnInput & { onToken: (delta: string, kind?: 'thinking') => void },
 ): Promise<AgentTurnResult> {
   const { agentId, sessionId, traceId, model, tools, safety, store, audit, limits, toolContext, onToken } = input;
 
@@ -486,7 +486,7 @@ export async function runAgentTurnStream(
       })) {
         if (event.type === 'text_delta') {
           collectedTexts.push(event.delta);
-          onToken(event.delta);
+          onToken(event.delta, event.kind);
         }
         if (event.type === 'tool_call') {
           const call = event.call as ToolCallRequest;

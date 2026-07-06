@@ -350,7 +350,7 @@ export class AnthropicCompatibleModel implements ChatModel {
                 yield { type: 'text_delta', delta: delta.text };
               }
               if (delta.type === 'thinking_delta' && delta.thinking) {
-                yield { type: 'text_delta', delta: delta.thinking };
+                yield { type: 'text_delta', delta: delta.thinking, kind: 'thinking' };
               }
               if (delta.type === 'input_json_delta' && delta.partial_json) {
                 const acc = toolAccum.get(currentBlockIndex);

@@ -30,7 +30,7 @@ export interface ChatModel {
  * Event types emitted during model streaming.
  */
 export type ModelStreamEvent =
-  | { type: 'text_delta'; delta: string }
+  | { type: 'text_delta'; delta: string; kind?: 'thinking' }
   | { type: 'tool_call'; call: unknown }
   | { type: 'done'; usage?: TokenUsage };
 

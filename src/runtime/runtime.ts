@@ -273,11 +273,12 @@ export class AgentRuntime {
             });
           },
           confirmInline: this.confirmInline,
-          onToken: (delta) => {
+          onToken: (delta, kind) => {
             this.channel?.sendTextChunk?.({
               agentId: envelope.agentId,
               sessionId,
               chunk: delta,
+              kind,
               startNewMessage: firstChunk,
             });
             firstChunk = false;

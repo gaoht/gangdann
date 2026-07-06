@@ -41,5 +41,7 @@ export interface ChannelPort {
     chunk: string;
     /** True on the first chunk of a new model response (prints prefix). */
     startNewMessage?: boolean;
+    /** Thinking/reasoning chunks are rendered dimmed. */
+    kind?: 'thinking';
   }): Promise<void>;
 }

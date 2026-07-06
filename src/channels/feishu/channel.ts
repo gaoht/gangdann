@@ -158,6 +158,7 @@ export class FeishuChannel implements ChannelPort {
     sessionId: string;
     chunk: string;
     startNewMessage?: boolean;
+    kind?: 'thinking';
   }): Promise<void> {
     // Streaming not yet implemented for Feishu
   }

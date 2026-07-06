@@ -129,6 +129,7 @@ class FakeChannel implements ChannelPort {
     sessionId: string;
     chunk: string;
     startNewMessage?: boolean;
+    kind?: 'thinking';
   }): Promise<void> {
     this.sentTextChunks.push(input);
   }
