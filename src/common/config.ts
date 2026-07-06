@@ -47,7 +47,6 @@ const limitsSchema = z.object({
   maxWorkerConcurrency: z.number().optional(),
   maxChildAgentConcurrency: z.number().optional(),
   toolTimeoutSeconds: z.number().optional(),
-  stream: z.boolean().optional(),
 });
 
 const toolConfigSchema = z.object({
@@ -62,6 +61,7 @@ const agentSchema = z.object({
   skills: z.array(z.string()).optional(),
   approverUserIds: z.array(z.string()).optional(),
   feishuBot: feishuBotSchema.optional(),
+  stream: z.boolean().optional(),
 });
 
 export const configSchema = z.object({
@@ -159,7 +159,7 @@ export function resolveAgent(config: Config, agentId: string): ResolvedAgentConf
     maxTurnIterations: limits.maxTurnIterations ?? DEFAULTS.maxTurnIterations,
     maxChildAgentConcurrency: limits.maxChildAgentConcurrency ?? DEFAULTS.maxChildAgentConcurrency,
     toolTimeoutSeconds: limits.toolTimeoutSeconds ?? DEFAULTS.toolTimeoutSeconds,
-    stream: limits.stream ?? DEFAULTS.stream,
+    stream: agent.stream ?? DEFAULTS.stream,
   };
 }
 
