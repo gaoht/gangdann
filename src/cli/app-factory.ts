@@ -236,7 +236,7 @@ export function createChatRunner(
     const confirmInline = async (params: { toolName: string; args: Record<string, unknown> }) => {
       const argsPreview = JSON.stringify(params.args).slice(0, 200);
       return new Promise<boolean>((resolve) => {
-        rl.question(`\n🔒 确认执行 ${params.toolName}?\n   参数: ${argsPreview}\n   (y/n): `, (answer) => {
+        rl.question(`\n? 确认执行 ${params.toolName}?\n   参数: ${argsPreview}\n   (y/n): `, (answer) => {
           resolve(answer.trim().toLowerCase() === 'y');
         });
       });
@@ -297,7 +297,7 @@ export function createChatRunner(
       await channel.inject(trimmed, injectOpts);
       await done;
 
-      console.log('');
+      console.log('\n');
       processing = false;
       rl.resume();
       rl.prompt();

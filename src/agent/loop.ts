@@ -290,9 +290,9 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
           name: call.name,
         });
         writeTrace(audit, input, { eventType: 'tool.not_found', summary: errorText, data: { toolCallId: call.id, toolName: call.name } });
-        writeConv(audit, input, 'tool_call', `🔧 ${call.name}(${JSON.stringify(call.arguments)})`);
-        writeConv(audit, input, 'tool_result', `❌ ${errorText}`);
-        input.sendProgress?.(`🔧 ${call.name}: ❌ ${errorText}`);
+        writeConv(audit, input, 'tool_call', `▶ ${call.name}(${JSON.stringify(call.arguments)})`);
+        writeConv(audit, input, 'tool_result', `✗ ${errorText}`);
+        input.sendProgress?.(`▶ ${call.name}: ✗ ${errorText}`);
         continue;
       }
 
@@ -300,7 +300,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
       const decision = safety.evaluate(tool);
 
       // Log tool call request to conversation
-      const callSummary = `🔧 ${call.name}(${JSON.stringify(call.arguments)})`;
+      const callSummary = `▶ ${call.name}(${JSON.stringify(call.arguments)})`;
       writeConv(audit, input, 'tool_call', callSummary);
       input.sendProgress?.(callSummary);
 
@@ -310,8 +310,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
         if (input.confirmInline) {
           const approved = await input.confirmInline({ toolName: call.name, args: call.arguments as Record<string, unknown> });
           if (approved) {
-            writeConv(audit, input, 'tool_result', `✅ ${call.name}: confirmed inline`);
-            input.sendProgress?.(`✅ ${call.name}: 已确认`);
+            writeConv(audit, input, 'tool_result', `✓ ${call.name}: confirmed inline`);
+            input.sendProgress?.(`✓ ${call.name}: 已确认`);
           } else {
             const denyText = `Tool "${call.name}" rejected by user`;
             currentMessages.push({
@@ -320,15 +320,15 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
               toolCallId: call.id,
               name: call.name,
             });
-            writeConv(audit, input, 'tool_result', `🚫 ${call.name}: ${denyText}`);
-            input.sendProgress?.(`🚫 ${call.name}: 已拒绝`);
+            writeConv(audit, input, 'tool_result', `✗ ${call.name}: ${denyText}`);
+            input.sendProgress?.(`✗ ${call.name}: 已拒绝`);
             writeTrace(audit, input, { eventType: 'tool.denied', summary: denyText, data: { toolCallId: call.id, toolName: call.name } });
             continue; // skip execution, continue loop
           }
         } else {
           // Feishu mode: persist confirmation and wait for external resolution
-          writeConv(audit, input, 'tool_result', `⏳ 等待确认: ${decision.reason}`);
-          input.sendProgress?.(`⏳ ${call.name}: 等待确认`);
+          writeConv(audit, input, 'tool_result', `… 等待确认: ${decision.reason}`);
+          input.sendProgress?.(`… ${call.name}: 等待确认`);
           const expiresAt = new Date(
             Date.now() + limits.confirmationTimeoutMinutes * 60 * 1000,
           ).toISOString();
@@ -379,7 +379,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
       // when loaded in the next turn.
 
       // Write to session JSONL and trace
-      const icon = result.outcome === 'executed' ? '✅' : result.outcome === 'denied' ? '🚫' : result.outcome === 'timeout' ? '⏰' : '💥';
+      const icon = result.outcome === 'executed' ? '✓' : '✗';
       writeConv(audit, input, 'tool_result', `${icon} ${call.name}: ${result.text}`);
       const traceEventType = `tool.${result.outcome}`;
       writeTrace(audit, input, { eventType: traceEventType, summary: `Tool "${call.name}" ${result.outcome}`, data: { toolCallId: call.id, toolName: call.name, resultPreview: result.text.slice(0, 200) }, level: result.outcome === 'error' ? 'error' : result.outcome === 'timeout' ? 'warn' : 'debug' });
@@ -569,14 +569,14 @@ export async function runAgentTurnStream(
           summary: errorText,
           data: { toolCallId: call.id, toolName: call.name },
         });
-        writeConv(audit, input, 'tool_call', `🔧 ${call.name}(${JSON.stringify(call.arguments)})`);
-        writeConv(audit, input, 'tool_result', `❌ ${errorText}`);
-        input.sendProgress?.(`🔧 ${call.name}: ❌ ${errorText}`);
+        writeConv(audit, input, 'tool_call', `▶ ${call.name}(${JSON.stringify(call.arguments)})`);
+        writeConv(audit, input, 'tool_result', `✗ ${errorText}`);
+        input.sendProgress?.(`▶ ${call.name}: ✗ ${errorText}`);
         continue;
       }
 
       const decision = safety.evaluate(tool);
-      const callSummary = `🔧 ${call.name}(${JSON.stringify(call.arguments)})`;
+      const callSummary = `▶ ${call.name}(${JSON.stringify(call.arguments)})`;
       writeConv(audit, input, 'tool_call', callSummary.trim());
       input.sendProgress?.(callSummary);
 
@@ -584,8 +584,8 @@ export async function runAgentTurnStream(
         if (input.confirmInline) {
           const approved = await input.confirmInline({ toolName: call.name, args: call.arguments as Record<string, unknown> });
           if (approved) {
-            writeConv(audit, input, 'tool_result', `✅ ${call.name}: confirmed inline`);
-            input.sendProgress?.(`✅ ${call.name}: 已确认`);
+            writeConv(audit, input, 'tool_result', `✓ ${call.name}: confirmed inline`);
+            input.sendProgress?.(`✓ ${call.name}: 已确认`);
           } else {
             const denyText = `Tool "${call.name}" rejected by user`;
             currentMessages.push({
@@ -594,8 +594,8 @@ export async function runAgentTurnStream(
               toolCallId: call.id,
               name: call.name,
             });
-            writeConv(audit, input, 'tool_result', `🚫 ${call.name}: ${denyText}`);
-            input.sendProgress?.(`🚫 ${call.name}: 已拒绝`);
+            writeConv(audit, input, 'tool_result', `✗ ${call.name}: ${denyText}`);
+            input.sendProgress?.(`✗ ${call.name}: 已拒绝`);
             writeTrace(audit, input, {
               eventType: 'tool.denied',
               summary: denyText,
@@ -604,8 +604,8 @@ export async function runAgentTurnStream(
             continue;
           }
         } else {
-          writeConv(audit, input, 'tool_result', `⏳ 等待确认: ${decision.reason}`);
-          input.sendProgress?.(`⏳ ${call.name}: 等待确认`);
+          writeConv(audit, input, 'tool_result', `… 等待确认: ${decision.reason}`);
+          input.sendProgress?.(`… ${call.name}: 等待确认`);
           const expiresAt = new Date(
             Date.now() + limits.confirmationTimeoutMinutes * 60 * 1000,
           ).toISOString();
@@ -648,7 +648,7 @@ export async function runAgentTurnStream(
         name: call.name,
       });
 
-      const icon = result.outcome === 'executed' ? '✅' : result.outcome === 'denied' ? '🚫' : result.outcome === 'timeout' ? '⏰' : '💥';
+      const icon = result.outcome === 'executed' ? '✓' : '✗';
       writeConv(audit, input, 'tool_result', `${icon} ${call.name}: ${result.text}`);
       const traceEventType = `tool.${result.outcome}`;
       writeTrace(audit, input, {

@@ -180,7 +180,7 @@ export class LocalReplChannel implements ChannelPort {
       if (curKind === 'thinking') {
         // Transition to thinking: header + dim+italic
         if (this._prevKind !== undefined) process.stdout.write('\n');
-        process.stdout.write('🧠 \x1b[2;3m');
+        process.stdout.write('※ \x1b[2;3m');
       } else if (curKind === 'content') {
         // Transition to content: reset thinking style if needed, otherwise just header
         if (this._prevKind === 'thinking') {
