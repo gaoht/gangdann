@@ -44,6 +44,7 @@ export class LocalReplChannel implements ChannelPort {
   private sentConfirmations: SentConfirmation[] = [];
   private sessions = new Map<string, string>(); // sessionId -> agentId
   private _chunked = false;
+  private _prevKind?: 'thinking' | 'content';
 
   async start(): Promise<void> {
     this.started = true;
@@ -115,7 +116,12 @@ export class LocalReplChannel implements ChannelPort {
     if (!this._chunked) {
       process.stdout.write(`\n🤖 ${input.text}`);
     }
+    // Ensure ANSI attributes are reset after streaming (thinking may leave dim/italic on)
+    if (this._prevKind === 'thinking') {
+      process.stdout.write('\x1b[0m');
+    }
     this._chunked = false;
+    this._prevKind = undefined;
     this.sentTexts.push({
       agentId: input.agentId,
       sessionId: input.sessionId,
@@ -165,14 +171,19 @@ export class LocalReplChannel implements ChannelPort {
     }
     if (input.startNewMessage) {
       process.stdout.write('\n🤖 ');
+      this._prevKind = undefined;
     }
     this._chunked = true;
-    if (input.kind === 'thinking') {
-      // ANSI dim + italic for thinking/reasoning, reset after each chunk
-      process.stdout.write(`\x1b[2;3m${input.chunk}\x1b[0m`);
-    } else {
-      process.stdout.write(input.chunk);
+
+    const curKind = input.kind ?? 'content';
+    if (curKind !== this._prevKind) {
+      if (this._prevKind === 'content') process.stdout.write('\n');
+      if (curKind === 'thinking') process.stdout.write('\x1b[2;3m');  // dim+italic
+      if (this._prevKind === 'thinking') process.stdout.write('\x1b[0m\n');
+      this._prevKind = curKind;
     }
+
+    process.stdout.write(input.chunk);
   }
 
   getSentTexts(): ReadonlyArray<SentText> {
