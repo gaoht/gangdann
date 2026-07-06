@@ -2,7 +2,6 @@ import { describe, expect, it, beforeEach } from "vitest";
 import type {
   InboundEnvelope,
   ChannelPort,
-  StreamingReplyPort,
 } from "../../src/runtime/channel.js";
 import { LocalReplChannel } from "../../src/runtime/local-channel.js";
 
@@ -147,21 +146,5 @@ describe("ChannelPort contract", () => {
     it("throws when inject is called before start", async () => {
       await expect(channel.inject("too early")).rejects.toThrow();
     });
-  });
-});
-
-describe("streaming reply port type check", () => {
-  it("exports StreamingReplyPort as a type (compile-time check)", () => {
-    // This test just verifies the type is importable at runtime.
-    // Actual streaming is not wired in MVP.
-    const srp: StreamingReplyPort = {
-      agentId: "test",
-      sessionId: "s",
-      externalMessageId: "m",
-      textChunk: "partial",
-      final: false,
-    };
-    expect(srp.textChunk).toBe("partial");
-    expect(srp.final).toBe(false);
   });
 });
