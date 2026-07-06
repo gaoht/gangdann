@@ -44,6 +44,7 @@ export class LocalReplChannel implements ChannelPort {
   private sentConfirmations: SentConfirmation[] = [];
   private sessions = new Map<string, string>(); // sessionId -> agentId
   private textWatchers: Array<() => void> = [];
+  private _chunked = false;
 
   async start(): Promise<void> {
     this.started = true;
@@ -111,6 +112,11 @@ export class LocalReplChannel implements ChannelPort {
     if (!this.started) {
       throw new Error("Channel not started. Call start() before sendText().");
     }
+    // If no chunks were streamed, display full text here (non-streaming path)
+    if (!this._chunked) {
+      process.stdout.write(`\n🤖 ${input.text}`);
+    }
+    this._chunked = false;
     this.sentTexts.push({
       agentId: input.agentId,
       sessionId: input.sessionId,
@@ -173,6 +179,7 @@ export class LocalReplChannel implements ChannelPort {
     if (input.startNewMessage) {
       process.stdout.write('\n🤖 ');
     }
+    this._chunked = true;
     process.stdout.write(input.chunk);
   }
 

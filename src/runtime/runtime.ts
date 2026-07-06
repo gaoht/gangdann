@@ -323,16 +323,8 @@ export class AgentRuntime {
           // Accumulate per-session usage
           this.addSessionUsage(sessionId, result.usage);
         }
-        // Non-streaming path: deliver full text via sendTextChunk so display is unified
-        if (!useStream) {
-          await this.channel.sendTextChunk?.({
-            agentId: envelope.agentId,
-            sessionId,
-            chunk: result.text,
-            startNewMessage: true,
-          });
-        }
-        // Notify channel that the turn is complete (streaming already printed tokens)
+        // sendText handles display internally: if no chunks were streamed,
+        // it prints the full text; if chunks were streamed, it just signals completion.
         await this.channel.sendText({
           agentId: envelope.agentId,
           sessionId,
