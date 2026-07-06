@@ -288,14 +288,14 @@ export function createChatRunner(
       processing = true;
       rl.pause();
 
-      const beforeCount = channel.getSentTexts().length;
       const injectOpts: any = { agentId, sessionSuffix: lastSessionSuffix };
-      await channel.inject(trimmed, injectOpts);
 
-      // Wait for the worker to finish
-      if (channel.getSentTexts().length <= beforeCount) {
-        await channel.waitForNextText();
-      }
+      // Wait for the worker to finish via runtime callback
+      const done = new Promise<void>((resolve) => {
+        runtime.setOnTurnComplete(resolve);
+      });
+      await channel.inject(trimmed, injectOpts);
+      await done;
 
       console.log('');
       processing = false;

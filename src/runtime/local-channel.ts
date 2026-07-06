@@ -43,7 +43,6 @@ export class LocalReplChannel implements ChannelPort {
   private sentTexts: SentText[] = [];
   private sentConfirmations: SentConfirmation[] = [];
   private sessions = new Map<string, string>(); // sessionId -> agentId
-  private textWatchers: Array<() => void> = [];
   private _chunked = false;
 
   async start(): Promise<void> {
@@ -123,18 +122,6 @@ export class LocalReplChannel implements ChannelPort {
       text: input.text,
       replyToExternalMessageId: input.replyToExternalMessageId,
     });
-    this.notifyWatchers();
-  }
-
-  private notifyWatchers(): void {
-    const watchers = this.textWatchers.splice(0);
-    for (const w of watchers) w();
-  }
-
-  waitForNextText(): Promise<void> {
-    return new Promise((resolve) => {
-      this.textWatchers.push(resolve);
-    });
   }
 
   async sendConfirmation(input: {
@@ -154,7 +141,6 @@ export class LocalReplChannel implements ChannelPort {
       text: input.text,
       replyToExternalMessageId: input.replyToExternalMessageId,
     });
-    this.notifyWatchers();
   }
 
   async sendProgress(input: {

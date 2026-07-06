@@ -52,6 +52,7 @@ export class AgentRuntime {
   private readonly inboxes: Map<string, SessionInbox>;
   private readonly sessionUsage = new Map<string, TokenUsage>();
   private lastResolvedSessionId: string | null = null;
+  private onTurnComplete?: () => void;
 
   constructor(
     private readonly db: Database,
@@ -82,7 +83,11 @@ export class AgentRuntime {
     channel.onInbound((envelope) => this.handleInbound(envelope));
   }
 
-  /** Returns cumulative token usage for the last handled session. */
+  /** Register a callback invoked after each turn completes (completed / failed / waiting_confirmation). */
+  setOnTurnComplete(cb: () => void): void {
+    this.onTurnComplete = cb;
+  }
+
   /** Returns cumulative token usage for the last handled session. */
   getLastSessionUsage(): TokenUsage {
     if (!this.lastResolvedSessionId) return { prompt: 0, completion: 0, total: 0, cached: 0 };
@@ -363,6 +368,7 @@ export class AgentRuntime {
           replyToExternalMessageId: envelope.externalMessageId,
         });
       }
+      this.onTurnComplete?.();
     } finally {
       // 7. Release the worker lock — always, regardless of outcome
       this.locks.release(handle);
