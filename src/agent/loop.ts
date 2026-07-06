@@ -571,12 +571,12 @@ export async function runAgentTurnStream(
         });
         writeConv(audit, input, 'tool_call', `🔧 ${call.name}(${JSON.stringify(call.arguments)})`);
         writeConv(audit, input, 'tool_result', `❌ ${errorText}`);
-        input.sendProgress?.(`\n🔧 ${call.name}: ❌ ${errorText}`);
+        input.sendProgress?.(`🔧 ${call.name}: ❌ ${errorText}`);
         continue;
       }
 
       const decision = safety.evaluate(tool);
-      const callSummary = `\n🔧 ${call.name}(${JSON.stringify(call.arguments)})`;
+      const callSummary = `🔧 ${call.name}(${JSON.stringify(call.arguments)})`;
       writeConv(audit, input, 'tool_call', callSummary.trim());
       input.sendProgress?.(callSummary);
 

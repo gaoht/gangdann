@@ -170,7 +170,7 @@ export class LocalReplChannel implements ChannelPort {
       throw new Error("Channel not started. Call start() before sendTextChunk().");
     }
     if (input.startNewMessage) {
-      process.stdout.write('\n💬 ');
+      process.stdout.write('\n');
       this._prevKind = undefined;
     }
     this._chunked = true;
@@ -181,9 +181,13 @@ export class LocalReplChannel implements ChannelPort {
         // Transition to thinking: header + dim+italic
         if (this._prevKind !== undefined) process.stdout.write('\n');
         process.stdout.write('🧠 \x1b[2;3m');
-      } else if (this._prevKind === 'thinking') {
-        // Transition from thinking: reset, newline + content header
-        process.stdout.write('\x1b[0m\n💬 ');
+      } else if (curKind === 'content') {
+        // Transition to content: reset thinking style if needed, otherwise just header
+        if (this._prevKind === 'thinking') {
+          process.stdout.write('\x1b[0m\n💬 ');
+        } else if (this._prevKind === undefined) {
+          process.stdout.write('💬 ');
+        }
       }
       this._prevKind = curKind;
     }
